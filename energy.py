@@ -1,7 +1,8 @@
 """«Сколько у тебя сегодня сил?» (texts approved by Anya, 25.11.2026).
 
 Only people who finished their first onboarding in Russian after this went live (cycle flag
-"energy_on"). The question ends onboarding and stands in for the evening message; a tap gives
+"energy_on"). The question ends onboarding and stands in for «как прошёл день» in the evening; the done /
+partly / didn't buttons, the summary of the day and the calendar stay. A tap gives
 one small ready-made thing to do, no model. Two evenings without a reply: one warm line instead
 of morning and evening, then every second day.
 
@@ -18,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 ON = "energy_on"
 STATE = "energy"
 QUESTION = "Сколько у тебя сегодня сил?"
+TASK_LINE = "Как с делом на сегодня: «{task}»?"
 BUTTONS = (("yes", "🔋 есть"), ("low", "🪫 мало"), ("zero", "😴 ноль"))
 ANSWER_WORDS = {"yes": "силы есть", "low": "сил мало", "zero": "сил ноль"}
 OFFER = "вот маленькое дело: {deed}. можно прямо сейчас 🤍"

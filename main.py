@@ -5253,7 +5253,7 @@ async def handle_task_completion_callback(
     pending_evening.pop(cid, None)
 
     try:
-        await query.edit_message_reply_markup(reply_markup=None)
+        await query.edit_message_reply_markup(reply_markup=_markup_without(query, "task_"))
     except Exception as e:
         log.warning("task completion edit_markup failed cid=%s: %s", cid, e)
 
@@ -6648,6 +6648,21 @@ def _energy_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def _markup_without(query, prefix: str) -> InlineKeyboardMarkup | None:
+    """The buttons under the message minus the row just used: the evening message carries both
+    the task marks and the question about energy, and a tap on one must not hide the other."""
+    markup = getattr(query.message, "reply_markup", None)
+    rows = getattr(markup, "inline_keyboard", None)
+    if not isinstance(rows, (list, tuple)):
+        return None
+    left = [
+        list(r) for r in rows
+        if not any(str(getattr(b, "callback_data", None) or "").startswith(prefix) for b in r)
+    ]
+    # with only the Mini App button left there is nothing to answer: as before, no buttons
+    return InlineKeyboardMarkup(left) if any(getattr(b, "callback_data", None) for r in left for b in r) else None
+
+
 def _energy_on(cid: int, profile: dict | None) -> bool:
     return ENERGY_ENABLED and energy.is_on(profile) and not safety.in_crisis_window(cid)
 
@@ -6697,8 +6712,11 @@ async def _energy_end(msg, cid: int, profile: dict, ask_source: bool) -> bool:
     return True
 
 
-async def _energy_evening(bot, cid: int, profile: dict, now_local: datetime) -> str:
-    """Instead of the evening message: the question, one warm line, or nothing."""
+async def _energy_evening(
+    bot, cid: int, profile: dict, now_local: datetime, model_names: list[str] | None = None
+) -> str:
+    """In place of «как прошёл день»: the question, one warm line, or (asked today) only the
+    task of the day. Task marks, the summary of the day and the calendar work as before."""
     now = datetime.now(timezone.utc)
     state = energy.load(profile.get("cycle_flags"))
     silent = energy.silent_now(state, await _energy_user_times(cid))
@@ -6706,11 +6724,31 @@ async def _energy_evening(bot, cid: int, profile: dict, now_local: datetime) -> 
     reeng = _parse_reengagement_sent(profile.get("reengagement_sent_date"))
     if kind == "warm" and now_local.date().isoformat() in [str(v) for v in reeng.values()]:
         kind = "none"  # the day 4 / 8 / 15 message went out today
-    if kind == "question":
-        await bot.send_message(chat_id=cid, text=energy.QUESTION, reply_markup=_energy_keyboard())
-        await asyncio.to_thread(_energy_save, cid, profile, energy.shown(state, now, silent), "shown")
-        histories.setdefault(cid, []).append({"role": "model", "parts": [energy.QUESTION]})
-        await _save_scheduled_turn(cid, energy.QUESTION, "evening")
+    summ = await asyncio.to_thread(db_store.get_daily_summary, cid, now_local.date()) or {}
+    has_task = kind != "warm" and silent < 2 and await asyncio.to_thread(_today_has_task, cid, profile)
+    if kind == "question" or has_task:
+        with suppress(Exception):
+            # its text is not shown; the call writes the summary of the day, as every evening
+            await _evening_message_text(cid, profile, model_names or [])
+        rows: list = []
+        lines: list[str] = []
+        if has_task:
+            rows += list(_evening_message_keyboard(cid, profile).inline_keyboard)[:1]
+            lines.append(energy.TASK_LINE.format(task=str(summ.get("task") or "").strip()[:200]))
+        if kind == "question":
+            rows += list(_energy_keyboard().inline_keyboard)
+            lines.append(energy.QUESTION)
+        rows.append([InlineKeyboardButton(
+            ob.open_spicespace_button_label("ru"),
+            web_app=WebAppInfo(url=ob.mini_app_webapp_url(_mini_app_url(), cid, "ru")),
+        )])
+        text = "\n\n".join(lines)
+        pending_evening[cid] = {"date": now_local.date().isoformat(), "replied": False}
+        await bot.send_message(chat_id=cid, text=text, reply_markup=InlineKeyboardMarkup(rows))
+        if kind == "question":
+            await asyncio.to_thread(_energy_save, cid, profile, energy.shown(state, now, silent), "shown")
+        histories.setdefault(cid, []).append({"role": "model", "parts": [text]})
+        await _save_scheduled_turn(cid, text, "evening")
     elif kind == "warm":
         await bot.send_message(chat_id=cid, text=energy.WARM)
         await asyncio.to_thread(
@@ -6756,7 +6794,7 @@ async def handle_energy_callback(update: Update, context: ContextTypes.DEFAULT_T
     await query.answer()
     cid = query.message.chat_id
     with suppress(Exception):
-        await query.edit_message_reply_markup(reply_markup=None)
+        await query.edit_message_reply_markup(reply_markup=_markup_without(query, "energy"))
     prof = await asyncio.to_thread(db_store.get_profile, cid)
     if not isinstance(prof, dict) or not energy.is_on(prof):
         return
@@ -11014,7 +11052,7 @@ async def _bootstrap_bot() -> None:
 
                             if energy_on:
                                 try:
-                                    await _energy_evening(bot, cid, profile, now_local)
+                                    await _energy_evening(bot, cid, profile, now_local, model_chain)
                                 except Exception as e:
                                     log.warning("energy evening failed cid=%s: %s", cid, e)
                                     if is_telegram_block_error(e):

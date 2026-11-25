@@ -275,7 +275,10 @@ class Flow(unittest.TestCase):
     def test_evening_question_then_warm(self):
         now = datetime.now(timezone.utc)
         local = datetime.now(MSK)
-        with mock.patch.object(main, "_save_scheduled_turn", new=mock.AsyncMock()):
+        with mock.patch.object(main, "_save_scheduled_turn", new=mock.AsyncMock()), \
+                mock.patch.object(main.db_store, "get_daily_summary", return_value={}), \
+                mock.patch.object(main, "_evening_message_text", new=mock.AsyncMock()), \
+                mock.patch.object(main, "pending_evening", {}):
             self.assertEqual(asyncio.run(main._energy_evening(self.bot, 7, dict(self.prof), local)), "question")
             s = {"shown": iso(now - timedelta(days=1)), "silent": 1}
             self.prof["cycle_flags"][energy.STATE] = energy.dump(s)
@@ -284,10 +287,67 @@ class Flow(unittest.TestCase):
             self.assertEqual(asyncio.run(main._energy_evening(self.bot, 7, dict(self.prof), local)), "none")
 
 
+class Calendar(Flow):
+    """Anya, 25.11.2026: the marks of the day are not to be taken away."""
+
+    def evening(self, task="Отправить резюме", state=None):
+        if state is not None:
+            self.prof["cycle_flags"][energy.STATE] = energy.dump(state)
+        self.pending = {}
+        self.summary = mock.AsyncMock()
+        with mock.patch.object(main, "_save_scheduled_turn", new=mock.AsyncMock()), \
+                mock.patch.object(main.db_store, "get_daily_summary", return_value={"task": task} if task else {}), \
+                mock.patch.object(main, "_evening_message_text", new=self.summary), \
+                mock.patch.object(main, "pending_evening", self.pending):
+            kind = asyncio.run(main._energy_evening(self.bot, 7, dict(self.prof), datetime.now(MSK), ["m"]))
+        call = self.bot.send_message.await_args
+        data = [b.callback_data for r in call.kwargs["reply_markup"].inline_keyboard for b in r] if call else []
+        return kind, call.kwargs["text"] if call else "", data
+
+    def test_marks_and_question_together(self):
+        _, text, data = self.evening()
+        self.assertIn("Отправить резюме", text)
+        self.assertIn(energy.QUESTION, text)
+        self.assertEqual(data[:6], ["task_done", "task_partial", "task_missed", "energy:yes", "energy:low", "energy:zero"])
+        self.assertIn(7, self.pending)  # a written answer counts as the day's result, as before
+        self.summary.assert_awaited_once()
+
+    def test_no_task_only_the_question(self):
+        _, text, data = self.evening(task="")
+        self.assertEqual(text, energy.QUESTION)
+        self.assertNotIn("task_done", data)
+
+    def test_first_day_still_asks_about_the_task(self):
+        _, text, data = self.evening(state=energy.shown({}, datetime.now(timezone.utc), 0))
+        self.assertNotIn(energy.QUESTION, text)
+        self.assertEqual(data[:3], ["task_done", "task_partial", "task_missed"])
+
+    def test_first_day_without_a_task_nothing(self):
+        kind, text, _ = self.evening(task="", state=energy.shown({}, datetime.now(timezone.utc), 0))
+        self.assertEqual((kind, text), ("none", ""))
+
+    def test_one_tap_keeps_the_other_row(self):
+        _, _, _ = self.evening()
+        q = mock.MagicMock()
+        q.message.reply_markup = self.bot.send_message.await_args.kwargs["reply_markup"]
+        left = main._markup_without(q, "energy")
+        self.assertEqual(left.inline_keyboard[0][0].callback_data, "task_done")
+        left = main._markup_without(q, "task_")
+        self.assertEqual(left.inline_keyboard[0][0].callback_data, "energy:yes")
+        q.message.reply_markup = left
+        self.assertIsNone(main._markup_without(q, "energy"))
+
+    def test_energy_tap_marks_no_day(self):
+        self.prof["cycle_flags"][energy.STATE] = energy.dump(energy.shown({}, datetime.now(timezone.utc), 0))
+        with mock.patch.object(main, "_apply_task_outcome_to_profile") as marked:
+            self.tap("energy:zero")
+        marked.assert_not_called()
+
+
 class Wiring(unittest.TestCase):
     def test_price_message_stays_in_the_evening(self):
         src = open(main.__file__, encoding="utf-8").read()
-        i = src.index("await _energy_evening(bot, cid, profile, now_local)\n                                except")
+        i = src.index("await _energy_evening(bot, cid, profile, now_local, model_chain)\n                                except")
         block = src[i:i + 900]
         self.assertIn("_maybe_send_trial_evening_message(", block)
         self.assertLess(block.index("_maybe_send_trial_evening_message("), re.search(r"\n {32}continue", block).start())
