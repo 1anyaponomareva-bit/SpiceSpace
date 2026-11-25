@@ -3822,7 +3822,13 @@ async def _complete_onboarding(
         ]
     )
     # The live message is written while the first two are on their way.
-    live_task = asyncio.create_task(next_step_message(profile, lang, datetime.now(tz), model_names))
+    # New people in Russian (Anya, 25.11.2026): «Сколько у тебя сегодня сил?» ends onboarding
+    energy_fn = context.bot_data.get("energy_end") if new_trial and _is_ru(lang) else None
+    if not (callable(energy_fn) and 6 <= datetime.now(tz).hour < 22):
+        energy_fn = None
+    live_task = None if energy_fn else asyncio.create_task(
+        next_step_message(profile, lang, datetime.now(tz), model_names)
+    )
 
     # Anya, 22.11.2026: not all at once. Summary with the Mini App button under it
     # («Погнали»), 10 s later the honest note, 5 s later the question about her goal.
@@ -3842,7 +3848,7 @@ async def _complete_onboarding(
     if st.get("age_note"):
         await asyncio.sleep(SUMMARY_TO_NOTE_S)
         await msg.reply_text(age_reply_text("note", lang))
-    if st.get("src_ask_end"):
+    if st.get("src_ask_end") and not energy_fn:
         # came without a ?start= label: where did she hear about us (was before the name)
         await asyncio.sleep(1)
         await msg.reply_text(source_question(lang), reply_markup=source_keyboard(lang))
@@ -3868,6 +3874,14 @@ async def _complete_onboarding(
     # summary, the honest note, then one live message about her week's goal that fits
     # the hour (today before 18:00, tomorrow after) and ends with an easy question.
     await asyncio.sleep(NOTE_TO_QUESTION_S)
+    if energy_fn:
+        try:
+            # «откуда узнала» comes after her answer, so there is one question at a time
+            if await energy_fn(msg, cid, profile, bool(st.get("src_ask_end"))):
+                return
+        except Exception as e:
+            log.warning("energy question failed cid=%s: %s", cid, e)
+        live_task = asyncio.create_task(next_step_message(profile, lang, datetime.now(tz), model_names))
     try:
         first_step = await live_task
     except Exception as e:

@@ -699,6 +699,18 @@ def mark_cycle_flag(user_id: int | str, flag_key: str, value: object = True) -> 
     return profile
 
 
+def mark_cycle_flags(user_id: int | str, flags: dict) -> dict | None:
+    """Several flags in one write."""
+    profile = _merge_base(user_id)
+    if profile is None:
+        return None
+    cf = profile.get("cycle_flags")
+    profile["cycle_flags"] = {**(cf if isinstance(cf, dict) else {}), **flags}
+    profile.update({k: True for k in flags})
+    upsert_profile(user_id, profile)
+    return profile
+
+
 def _milestones_shown_for_row(p: dict) -> dict:
     ms = p.get("milestones_shown")
     out: dict = {}
