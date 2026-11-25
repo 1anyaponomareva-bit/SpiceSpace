@@ -17,7 +17,6 @@ Optional .env:
 from __future__ import annotations
 
 import asyncio
-import energy
 import names
 import time
 import base64
@@ -152,8 +151,6 @@ WINBACK_PER_RUN = 25
 # question after the trial (survey.py): sent only in survey.WINDOW; SURVEY_SEND=0 stops it
 SURVEY_SEND = os.getenv("SURVEY_SEND", "1").strip() != "0"
 SURVEY_PER_RUN = 10
-# «сколько сил» for new people (energy.py); ENERGY=0 gives everyone the old messages back
-ENERGY_ENABLED = os.getenv("ENERGY", "1").strip() != "0"
 
 SUBSCRIPTION_PLANS = {
     "4weeks": {
@@ -5253,7 +5250,7 @@ async def handle_task_completion_callback(
     pending_evening.pop(cid, None)
 
     try:
-        await query.edit_message_reply_markup(reply_markup=_markup_without(query, "task_"))
+        await query.edit_message_reply_markup(reply_markup=None)
     except Exception as e:
         log.warning("task completion edit_markup failed cid=%s: %s", cid, e)
 
@@ -6640,210 +6637,6 @@ async def handle_channel_post_id(update: Update, context: ContextTypes.DEFAULT_T
     post = update.channel_post
     if post and post.chat:
         log.info("channel post chat_id=%s title=%s", post.chat.id, post.chat.title)
-
-
-def _energy_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        [[InlineKeyboardButton(t, callback_data=f"energy:{c}") for c, t in energy.BUTTONS]]
-    )
-
-
-def _markup_without(query, prefix: str) -> InlineKeyboardMarkup | None:
-    """The buttons under the message minus the row just used: the evening message carries both
-    the task marks and the question about energy, and a tap on one must not hide the other."""
-    markup = getattr(query.message, "reply_markup", None)
-    rows = getattr(markup, "inline_keyboard", None)
-    if not isinstance(rows, (list, tuple)):
-        return None
-    left = [
-        list(r) for r in rows
-        if not any(str(getattr(b, "callback_data", None) or "").startswith(prefix) for b in r)
-    ]
-    # with only the Mini App button left there is nothing to answer: as before, no buttons
-    return InlineKeyboardMarkup(left) if any(getattr(b, "callback_data", None) for r in left for b in r) else None
-
-
-def _energy_on(cid: int, profile: dict | None) -> bool:
-    return ENERGY_ENABLED and energy.is_on(profile) and not safety.in_crisis_window(cid)
-
-
-def _energy_save(cid: int, profile: dict, state: dict, event: str = "", value: object = True) -> None:
-    """State and, on trial days 1-4, the count for the stats - in one write."""
-    flags: dict = {energy.STATE: energy.dump(state)}
-    n = _trial_day(profile)
-    if event and n is not None and 1 <= n <= 4:
-        flags[f"energy_{event}_d{n}"] = value
-    saved = db_store.mark_cycle_flags(cid, flags)
-    if isinstance(saved, dict):
-        user_profiles[str(cid)] = saved
-        profile["cycle_flags"] = saved.get("cycle_flags") or {}
-
-
-async def _energy_user_times(cid: int) -> list[str]:
-    turns = await asyncio.to_thread(db_store.load_history, cid, 30)
-    return [str(t.get("ts") or "") for t in turns if t.get("role") == "user"]
-
-
-async def _energy_say(cid: int, text: str, role: str = "model") -> None:
-    histories.setdefault(cid, []).append({"role": role, "parts": [text]})
-    with suppress(Exception):
-        await asyncio.to_thread(db_store.save_history_turn, cid, role, text)
-
-
-async def _energy_end(msg, cid: int, profile: dict, ask_source: bool) -> bool:
-    """The last message of onboarding for new people. False: send the old one."""
-    if not ENERGY_ENABLED or safety.in_crisis_window(cid):
-        return False
-    now = datetime.now(timezone.utc)
-    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
-    state = energy.shown(energy.load(flags), now, 0)
-    if ask_source:
-        state["src"] = True
-    saved = await asyncio.to_thread(
-        db_store.mark_cycle_flags, cid,
-        {energy.ON: True, energy.STATE: energy.dump(state), "energy_shown_d1": True},
-    )
-    if not isinstance(saved, dict):
-        return False
-    profile["cycle_flags"] = saved.get("cycle_flags") or {}
-    user_profiles[str(cid)] = saved
-    await msg.reply_text(energy.QUESTION, reply_markup=_energy_keyboard())
-    await _energy_say(cid, energy.QUESTION)
-    return True
-
-
-async def _energy_evening(
-    bot, cid: int, profile: dict, now_local: datetime, model_names: list[str] | None = None
-) -> str:
-    """In place of «как прошёл день»: the question, one warm line, or (asked today) only the
-    task of the day. Task marks, the summary of the day and the calendar work as before."""
-    now = datetime.now(timezone.utc)
-    state = energy.load(profile.get("cycle_flags"))
-    silent = energy.silent_now(state, await _energy_user_times(cid))
-    kind = energy.evening_kind(state, silent, now_local.date(), now_local.tzinfo)
-    reeng = _parse_reengagement_sent(profile.get("reengagement_sent_date"))
-    if kind == "warm" and now_local.date().isoformat() in [str(v) for v in reeng.values()]:
-        kind = "none"  # the day 4 / 8 / 15 message went out today
-    summ = await asyncio.to_thread(db_store.get_daily_summary, cid, now_local.date()) or {}
-    has_task = kind != "warm" and silent < 2 and await asyncio.to_thread(_today_has_task, cid, profile)
-    if kind == "question" or has_task:
-        with suppress(Exception):
-            # its text is not shown; the call writes the summary of the day, as every evening
-            await _evening_message_text(cid, profile, model_names or [])
-        rows: list = []
-        lines: list[str] = []
-        if has_task:
-            rows += list(_evening_message_keyboard(cid, profile).inline_keyboard)[:1]
-            lines.append(energy.TASK_LINE.format(task=str(summ.get("task") or "").strip()[:200]))
-        if kind == "question":
-            rows += list(_energy_keyboard().inline_keyboard)
-            lines.append(energy.QUESTION)
-        rows.append([InlineKeyboardButton(
-            ob.open_spicespace_button_label("ru"),
-            web_app=WebAppInfo(url=ob.mini_app_webapp_url(_mini_app_url(), cid, "ru")),
-        )])
-        text = "\n\n".join(lines)
-        pending_evening[cid] = {"date": now_local.date().isoformat(), "replied": False}
-        await bot.send_message(chat_id=cid, text=text, reply_markup=InlineKeyboardMarkup(rows))
-        if kind == "question":
-            await asyncio.to_thread(_energy_save, cid, profile, energy.shown(state, now, silent), "shown")
-        histories.setdefault(cid, []).append({"role": "model", "parts": [text]})
-        await _save_scheduled_turn(cid, text, "evening")
-    elif kind == "warm":
-        await bot.send_message(chat_id=cid, text=energy.WARM)
-        await asyncio.to_thread(
-            _energy_save, cid, profile, {**state, "warm": now_local.date().isoformat()}
-        )
-        histories.setdefault(cid, []).append({"role": "model", "parts": [energy.WARM]})
-        await _save_scheduled_turn(cid, energy.WARM, "evening")
-    log.info("energy evening cid=%s kind=%s", cid, kind)
-    return kind
-
-
-async def _energy_skip_morning(cid: int, profile: dict) -> bool:
-    """Two evenings without a reply: no morning message either."""
-    state = energy.load(profile.get("cycle_flags"))
-    if int(state.get("silent") or 0) < 1:
-        return False  # the last question is the first one without a reply at most
-    return energy.silent_now(state, await _energy_user_times(cid)) >= 2
-
-
-async def _energy_follow_up(bot, cid: int, profile: dict, now_local: datetime) -> None:
-    state = energy.load(profile.get("cycle_flags"))
-    now = datetime.now(timezone.utc)
-    slots = [profile.get("morning_time") or profile.get("daily_time"), profile.get("evening_time")]
-    if not energy.follow_up(state, now, now_local, slots, []):
-        return
-    verdict = energy.follow_up(state, now, now_local, slots, await _energy_user_times(cid))
-    if not verdict:
-        return
-    # saved first: whatever happens next, it is asked once
-    await asyncio.to_thread(_energy_save, cid, profile, {**state, "fu": verdict})
-    if verdict != "send":
-        return
-    rows = [[InlineKeyboardButton(t, callback_data=f"energy_fu:{c}") for c, t in energy.FOLLOW_UP_BUTTONS]]
-    await bot.send_message(chat_id=cid, text=energy.FOLLOW_UP, reply_markup=InlineKeyboardMarkup(rows))
-    await asyncio.to_thread(_energy_save, cid, profile, {**state, "fu": verdict}, "fu", "asked")
-    await _energy_say(cid, energy.FOLLOW_UP)
-
-
-async def handle_energy_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    if not query or not query.data or not query.message:
-        return
-    await query.answer()
-    cid = query.message.chat_id
-    with suppress(Exception):
-        await query.edit_message_reply_markup(reply_markup=_markup_without(query, "energy"))
-    prof = await asyncio.to_thread(db_store.get_profile, cid)
-    if not isinstance(prof, dict) or not energy.is_on(prof):
-        return
-    user_profiles[str(cid)] = prof
-    what, value = query.data.split(":", 1)
-    state = energy.load(prof.get("cycle_flags"))
-    if not _profile_has_daily_access(prof, _profile_local_date(prof)):
-        await context.bot.send_message(
-            chat_id=cid, text=_subscription_paywall_text(prof, "ru"),
-            reply_markup=_subscription_offer_keyboard(cid, "ru"),
-        )
-        return
-    _touch_user_message_date(cid, prof)
-    now = datetime.now(timezone.utc)
-    if what == "energy":
-        if state.get("ans_for") == state.get("shown"):
-            return  # a second tap
-        turns = await asyncio.to_thread(db_store.load_history, cid, 60)
-        said = " ".join(str((t.get("parts") or [""])[0]) for t in turns if t.get("role") == "user")
-        goals = [prof.get(k) for k in ("main_goal", "weekly_goal", "raw_goal")]
-        flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
-        careful = bool(flags.get("ed_signs")) or energy.medical(*goals, prof.get("vision"), said)
-        level = "zero" if safety.in_crisis_window(cid) or safety.detect_distress(said[-600:]) else value
-        new, text, offer = energy.answer(state, level, energy.category(*goals), careful)
-        ask_source = bool(new.pop("src", False))
-        await asyncio.to_thread(_energy_save, cid, prof, new, "ans", value)
-        await _energy_say(cid, energy.ANSWER_WORDS[value], "user")
-        markup = InlineKeyboardMarkup(
-            [[InlineKeyboardButton(energy.TAKE, callback_data="energy_take:1")]]
-        ) if offer else None
-        await context.bot.send_message(chat_id=cid, text=text, reply_markup=markup)
-        await _energy_say(cid, text)
-        if ask_source:
-            await asyncio.sleep(3)
-            await context.bot.send_message(
-                chat_id=cid, text=ob.source_question("ru"), reply_markup=ob.source_keyboard("ru")
-            )
-    elif what == "energy_take":
-        if state.get("take_for") == state.get("shown"):
-            return
-        new = {**energy.take(state, now), "take_for": state.get("shown")}
-        await asyncio.to_thread(_energy_save, cid, prof, new, "take")
-    elif what == "energy_fu":
-        if state.get("fu") not in ("send", "drop"):
-            return
-        await asyncio.to_thread(_energy_save, cid, prof, {**state, "fu": "done"}, "fu", value)
-        await context.bot.send_message(chat_id=cid, text=energy.FOLLOW_UP_REPLY[value])
-        await _energy_say(cid, "получилось" if value == "yes" else "пока не получилось", "user")
-        await _energy_say(cid, energy.FOLLOW_UP_REPLY[value])
 
 
 _survey_lock = threading.Lock()
@@ -10602,12 +10395,6 @@ def _register_telegram_handlers(app_: Application) -> None:
     )
     app_.add_handler(
         CallbackQueryHandler(
-            handle_energy_callback,
-            pattern=r"^(energy:(yes|low|zero)|energy_take:1|energy_fu:(yes|no))$",
-        )
-    )
-    app_.add_handler(
-        CallbackQueryHandler(
             handle_survey_callback, pattern=r"^survey:(forgot|steps|many|price|other)$"
         )
     )
@@ -10719,7 +10506,6 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["claude_model_names"] = model_chain
     telegram_app.bot_data["mini_app_url"] = _mini_app_url()
     telegram_app.bot_data["trial_intro_text"] = trial_intro_text
-    telegram_app.bot_data["energy_end"] = _energy_end
     telegram_app.bot_data["notify_onboarding_done"] = notify_onboarding_done
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
@@ -10839,13 +10625,6 @@ async def _bootstrap_bot() -> None:
                         )
                     continue
 
-                energy_on = _energy_on(cid, profile)
-                if energy_on:
-                    try:
-                        await _energy_follow_up(bot, cid, profile, now_local)
-                    except Exception as e:
-                        log.warning("energy follow-up failed cid=%s: %s", cid, e)
-
                 days_silent = _days_since_user_message(profile, today_date)
                 reengage_sent_now = False
                 if days_silent is not None and days_silent >= 4:
@@ -10929,13 +10708,6 @@ async def _bootstrap_bot() -> None:
                     skip_regular_morning = reengage_sent_now or _should_skip_morning_for_weekly_flow(
                         cid, profile, today
                     )
-
-                    if not skip_regular_morning and energy_on and await _energy_skip_morning(cid, profile):
-                        skip_regular_morning = True
-                        if db_store.claim_send_slot(cid, "last_morning_sent_date", today):
-                            profile["last_morning_sent_date"] = today
-                            user_profiles[key] = profile
-                            log.info("energy: morning left out cid=%s (silent)", cid)
 
                     if skip_regular_morning:
                         log.info(
@@ -11049,20 +10821,6 @@ async def _bootstrap_bot() -> None:
                         if claimed:
                             profile["last_evening_sent_date"] = today
                             user_profiles[key] = profile
-
-                            if energy_on:
-                                try:
-                                    await _energy_evening(bot, cid, profile, now_local, model_chain)
-                                except Exception as e:
-                                    log.warning("energy evening failed cid=%s: %s", cid, e)
-                                    if is_telegram_block_error(e):
-                                        _mark_telegram_blocked(cid, profile)
-                                        continue
-                                # the price messages come whatever the evening was
-                                await _maybe_send_trial_evening_message(
-                                    bot, cid, profile, today_date, user_profiles
-                                )
-                                continue
 
                             try:
                                 pending_evening[cid] = {
@@ -11824,7 +11582,6 @@ async def stats_daily(request: Request) -> dict:
     }
     import survey
 
-    out["energy"] = energy.stats(profiles)
     out["survey"] = survey.stats(await asyncio.to_thread(db_store.kv_get, survey.KV_KEY))
     if want_meta:
         out.update(
