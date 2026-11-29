@@ -102,7 +102,7 @@ T = {
         "fix_ask": "Напиши, как правильнее 🤍",
         "action": "Какое одно действие, если делать его регулярно, сильнее всего приблизит тебя к этому?",
         "action_own": "Напиши своё действие 🤍",
-        "when": "В какой момент дня у тебя точно есть 15 минут?",
+        "when": "В какой момент дня у тебя точно есть {minutes} минут?",
         "when_own": "Напиши, в какое время тебе удобно 🤍",
         "freq": "Сколько раз в неделю?",
         "versions": (
@@ -204,7 +204,7 @@ T = {
         "fix_ask": "Write it the way that feels right 🤍",
         "action": "What one action, done regularly, would bring you closest to this?",
         "action_own": "Write your own action 🤍",
-        "when": "When in your day do you surely have 15 minutes?",
+        "when": "When in your day do you surely have {minutes} minutes?",
         "when_own": "Write what time works for you 🤍",
         "freq": "How many times a week?",
         "versions": (
@@ -341,11 +341,16 @@ def _yes_fix(lang: str, step: str, *, yes: str = "yes", fix: str = "fix") -> Inl
 # ---------------------------------------------------------------- model help
 
 _EXTRACT_SYSTEM = """From the first-evening dialog, take what SHE said. Reply with JSON only:
-{"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."]}
+{"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."], "step": "...", "minutes": 0, "freq": "...", "freq_code": "...", "when_code": "...", "when": "..."}
 why: her own answer to why it matters to her now, in her words (trim filler, never make it nicer). Empty if she did not say.
 identity: the end of the sentence "in 12 weeks you are the one who …", built only from her words about what will be different for her; lower case, no full stop, second person feminine in Russian ("спокойно открывает банковское приложение"). Empty if there is nothing to build it from.
 derail: what she said usually gets in the way, in her words, as a noun phrase after "what usually gets in the way is" ("усталость к вечеру"). Empty if she did not say.
-actions: 2-3 short concrete regular actions she would add (not bans), built from her goal and her words, each up to 6 words, infinitive in Russian ("откликаться на вакансии").
+actions: 2-3 short concrete actions she would REPEAT (several times a week), not bans and never one-time tasks (choose, buy, find, sign up, set up a program or an account), built from her goal and her words, each up to 6 words, infinitive in Russian ("заниматься дома", "откладывать с зарплаты"). The first one is the main regular action of the goal card.
+step: the main regular action of the goal card, infinitive, without numbers, up to 7 words ("заниматься в зале по программе"). Empty if the card has no regular action.
+minutes: minutes for one time if the card or she named them (an hour = 60), else 0.
+freq: how often, in her words from the card or the dialog ("3 раза в неделю"), else empty.
+freq_code: "daily" for every day, "weekdays" for weekdays, "3_4" for a few times a week, else empty.
+when_code: "morning", "lunch", "after_work", "evening" or "bed" if she named the time of day, else empty; when: her words for it, else empty.
 Never invent facts. Use her language."""
 
 _VERSIONS_SYSTEM = """Make two versions of one regular step. Reply with JSON only:
@@ -404,12 +409,32 @@ async def extract(st: dict, model_names: list[str]) -> dict:
     prompt = f"Goal card she confirmed: {st.get('main_goal')}\n\nDialog:\n{_dialog_text(st)}"
     out = await _ask_model(_EXTRACT_SYSTEM, prompt, model_names, "onb_fe_extract")
     actions = [_clean(a, 80) for a in (out.get("actions") or []) if _clean(a, 80)][:3]
-    return {
+    res = {
         "why": _clean(out.get("why"), 400),
         "identity": _clean(out.get("identity"), 200),
         "derail": _clean(out.get("derail"), 160),
         "actions": actions,
     }
+    # 29.11.2026: the goal talk already settled the action, how often and how long: not asked twice
+    card_step = _clean(out.get("step"), 120)
+    if card_step:
+        res["card_step"] = card_step
+    try:
+        minutes = int(out.get("minutes") or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    if 1 <= minutes <= 240:
+        res["minutes"] = minutes
+    freq = _clean(out.get("freq"), 60)
+    if freq:
+        res["freq"] = freq
+        code = str(out.get("freq_code") or "").strip()
+        res["freq_code"] = code if code in ("daily", "weekdays", "3_4") else "own"
+    when_code = str(out.get("when_code") or "").strip()
+    if when_code in {c for c, _, _ in WHEN if c != "own"}:
+        res["when_code"] = when_code
+        res["when"] = _clean(out.get("when"), 80) or when_code
+    return res
 
 
 async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
@@ -447,6 +472,7 @@ async def start(bot, cid: int, st: dict, model_names: list[str], lang: str) -> N
     st["step"] = OB_FE
     data = _data(st)
     data["goal"] = str(st.get("main_goal") or "").strip()
+    st["_models"] = list(model_names or [])
     data.update(await extract(st, model_names))
     if data.get("why"):
         await _ask_why_confirm(bot, cid, st, lang)
@@ -471,6 +497,11 @@ async def _ask_identity(bot, cid, st, lang):
 
 
 async def _ask_action(bot, cid, st, lang):
+    data = _data(st)
+    if data.get("card_step"):  # the goal card already has her regular action
+        data["action"] = data["card_step"]
+        await _ask_when(bot, cid, st, lang)
+        return
     st["fe_step"] = "action"
     actions = _data(st).get("actions") or []
     rows = [[(a, f"act:{i}")] for i, a in enumerate(actions)]
@@ -479,11 +510,19 @@ async def _ask_action(bot, cid, st, lang):
 
 
 async def _ask_when(bot, cid, st, lang):
+    if _data(st).get("when_code"):
+        await _ask_freq(bot, cid, st, lang)
+        return
     st["fe_step"] = "when"
-    await _send(st, bot, cid, t(lang, "when"), _options_kb(WHEN, "when", lang))
+    minutes = int(_data(st).get("minutes") or 15)
+    await _send(st, bot, cid, t(lang, "when", minutes=minutes), _options_kb(WHEN, "when", lang))
 
 
 async def _ask_freq(bot, cid, st, lang):
+    data = _data(st)
+    if data.get("freq") and data.get("card_step"):
+        await _make_versions(bot, cid, st, lang, st.get("_models") or [])
+        return
     st["fe_step"] = "freq"
     await _send(st, bot, cid, t(lang, "freq"), _options_kb(FREQ, "frq", lang))
 

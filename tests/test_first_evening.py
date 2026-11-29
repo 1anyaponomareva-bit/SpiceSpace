@@ -60,7 +60,7 @@ class Steps(unittest.TestCase):
         text, data = self.tap("idn:y")
         self.assertEqual(data, ["fe:act:0", "fe:act:1", "fe:act:own"])
         text, data = self.tap("act:0")
-        self.assertEqual(text, fe.t("ru", "when"))
+        self.assertEqual(text, fe.t("ru", "when", minutes=15))
         self.assertIn("fe:when:lunch", data)
         self.tap("when:lunch")
         text, _ = self.tap("frq:weekdays")
@@ -275,3 +275,25 @@ def test_dig_no_card_too_early():
         asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "dream_q"), ["m"], "ru"))
     assert sent == [fe.t("ru", "action_q")]
     assert st["step"] == ob.OB_VISION_DIALOG
+
+
+def test_card_details_not_asked_twice():
+    """Anya, 29.11.2026: the action, how often and how long from the goal talk are not asked again."""
+    sent = []
+
+    class B:
+        async def send_message(self, chat_id, text, reply_markup=None, **kw):
+            sent.append(text)
+
+    st = {"fe": True, "fe_data": {"card_step": "ходить в зал по программе", "minutes": 60,
+                                  "freq": "3 раза в неделю", "freq_code": "3_4", "lang": "ru"}}
+
+    async def fake_versions(data, model_names, edit=""):
+        return {"step": data["action"], "step_min": "дойти до зала", "prep": []}
+
+    with mock.patch.object(fe, "versions", fake_versions):
+        asyncio.run(fe._ask_action(B(), 1, st, "ru"))
+        assert st["fe_step"] == "when" and "60 минут" in sent[-1]
+        asyncio.run(fe.on_button(B(), 1, st, "when:morning", [], "ru"))
+    assert st["fe_step"] == "versions"
+    assert "60 минут" in sent[-1] and "ходить в зал" in sent[-1]
