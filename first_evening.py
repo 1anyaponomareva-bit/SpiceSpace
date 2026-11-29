@@ -520,7 +520,7 @@ async def _show_smaller(bot, cid, st, lang):
     data = _data(st)
     st["fe_step"] = "scale"
     await _send(
-        bot, cid,
+        st, bot, cid,
         t(lang, "versions", step=data["step"], minutes=data["minutes"], step_min=data["step_min"]),
         _kb([[(t(lang, "yes"), "scl:y"), (t(lang, "even_less"), "scl:n")]]),
     )
