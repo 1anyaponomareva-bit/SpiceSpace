@@ -21,12 +21,13 @@ def test_build_prints_her_words_and_keeps_the_rest_fillable():
     data = pdf_planner.build(FIELDS, GOAL, "заниматься дома; массаж")
     assert data
     doc = pymupdf.open(stream=data)
-    goal_page = doc[3].get_text()
+    goal_page = doc[2].get_text()
     assert "15 минут" in goal_page and "утром бодрая" in goal_page
     assert "Подходит такая цель" not in goal_page
-    assert "встаю, делаю зарядку" in doc[4].get_text()
-    names = {w.field_name for w in doc[3].widgets()}
-    assert "f8" not in names and "f240" in names  # printed fields gone, week 2 still fillable
+    assert "заниматься дома; массаж" in doc[3].get_text()  # week 1
+    assert "12 недель" in doc[0].get_text()  # the red cover
+    names = {w.field_name for w in doc[2].widgets()}
+    assert "f10" not in names and "f12" not in names and "f232" in names  # printed gone, week 2 fillable
 
 
 def test_dream_answer_from_the_talk():

@@ -16,13 +16,14 @@ TEMPLATE = Path(__file__).parent / "assets" / "planner-12-ru.pdf"
 FILENAME = "Мой планер 12 недель.pdf"
 INK = (0.17, 0.14, 0.13)
 
-# page index -> {field name: (data key, extra area above the field in points)}
-# page 4 «Моя цель на 12 недель», page 5 «Я через 12 недель», page 11 «Неделя 1»
+# page index -> {field name: (data key, extra area above, extra area below)}; the red-cover planner
+# (10-11.11.2026): page 3 «Моя цель на 12 недель», page 4 «Неделя 1»
 FIELDS = {
-    3: {"f8": ("deal", 0), "f9": ("goal", 36), "f10": ("why", 0), "f11": ("when", 0), "f239": ("week", 0)},
-    4: {"f12": ("dream", 0), "f13": ("dream2", 0)},
-    10: {"f21": ("goal_short", 0), "f22": ("week", 0)},
+    2: {"f10": ("deal", 0, 0), "f11": ("goal", 16, 26), "f13": ("why", 0, 0), "f14": ("when", 0, 0),
+        "f231": ("week", 0, 0)},
+    3: {"f15": ("goal_short", 0, 0), "f16": ("week", 0, 0)},
 }
+COVERED = {2: {"f12"}}  # the second goal line: the goal text runs over it
 
 
 def _clean(v: object, limit: int = 400) -> str:
@@ -57,10 +58,10 @@ def values(fields: dict, goal: str, weekly_goal: str) -> dict:
     }
 
 
-def _put(page, rect, text: str, area_above: float) -> None:
+def _put(page, rect, text: str, area_above: float, area_below: float = 0) -> None:
     import pymupdf
 
-    box = pymupdf.Rect(rect.x0, rect.y0 - area_above, rect.x1, rect.y1 + 1)
+    box = pymupdf.Rect(rect.x0, rect.y0 - area_above, rect.x1, rect.y1 + 1 + area_below)
     if area_above:  # cover the grey hint under the label with the page colour: her own words go there
         pix = page.get_pixmap(clip=pymupdf.Rect(box.x0 - 6, box.y0, box.x0 - 4, box.y0 + 2))
         bg = tuple(c / 255 for c in pix.pixel(0, 0)[:3])
@@ -89,6 +90,9 @@ def build(fields: dict, goal: str, weekly_goal: str) -> bytes | None:
             page = doc[index]
             page.insert_font(fontname="cjk", fontbuffer=pymupdf.Font("cjk").buffer)
             for widget in list(page.widgets()):
+                if widget.field_name in COVERED.get(index, ()):
+                    page.delete_widget(widget)
+                    continue
                 spot = spots.get(widget.field_name)
                 if not spot:
                     continue
@@ -97,7 +101,7 @@ def build(fields: dict, goal: str, weekly_goal: str) -> bytes | None:
                     continue
                 rect = pymupdf.Rect(widget.rect)
                 page.delete_widget(widget)  # printed now; the other lines stay fillable
-                _put(page, rect, text, spot[1])
+                _put(page, rect, text, spot[1], spot[2])
         try:
             doc.subset_fonts()  # only the letters used: the built-in font is large
         except Exception as e:
