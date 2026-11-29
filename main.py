@@ -7945,6 +7945,7 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 return  # she already answered in words
             # Anya, 29.11.2026: like the focus group in May, first the dream, then the goal
             label = fe.sphere_text(code.split(":", 1)[1], lang)
+            st["fe_sphere"] = code.split(":", 1)[1]  # the Mini App picture follows it (30.11.2026)
             question = fe.t(lang, "dream_q" if label else "other_q")
             if label:
                 turns.append({"role": "user", "content": label})

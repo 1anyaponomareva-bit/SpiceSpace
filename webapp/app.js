@@ -225,12 +225,108 @@
     el.textContent = g;
   }
 
+  function capFirst(s) {
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
+
+  // 30.11.2026 (Anya): one sticker on the home screen chosen by the goal sphere; she can pick her own.
+  const STICKERS = ['money-fan', 'money-roll', 'fit-woman', 'gua-sha', 'robe', 'pearl', 'orchid', 'beach-walk',
+    'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'ace-hearts', 'coffee-top', 'bear-mug', 'plane', 'palm',
+    'shell', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'dumbbells', 'avocado-plate', 'bed-crumpled',
+    'book', 'coconut', 'brush'];
+  const STK_KEY = 'home_sticker';
+  let ownSticker = null;
+
+  function stickerUrl(name) {
+    return `./stickers/${name}.webp?v=20261130`;
+  }
+
+  function sphereSticker(prof) {
+    const goal = `${prof?.main_goal || ''} ${prof?.weekly_goal || ''}`.toLowerCase();
+    const care = /уход|кож|лиц|массаж|скраб|волос|маск|сон|спать|медитац|дыхан|spa|skin|massage|sleep|meditat/;
+    const sphere = String(prof?.cycle_flags?.fe_sphere || '');
+    if (sphere === 'money') return 'money-fan';
+    if (sphere === 'work') return 'city';
+    if (sphere === 'love') return 'bow';
+    if (sphere === 'inner') return 'gua-sha';
+    if (sphere === 'health') return care.test(goal) ? 'gua-sha' : 'fit-woman';
+    // typed sphere or an older goal: by the words of the goal
+    if (/деньг|доход|заработ|руб|₽|\$|клиент|продаж|money|income|earn/.test(goal)) return 'money-fan';
+    if (care.test(goal)) return 'gua-sha';
+    if (/трен|спорт|зал|бег|йог|пилатес|фигур|вес|кг|похуд|питан|тело|workout|gym|run|yoga|weight|body/.test(goal)) return 'fit-woman';
+    if (/работ|проект|бизнес|карьер|учё|учеб|книг|курс|work|career|business|study/.test(goal)) return 'city';
+    return 'envelope';
+  }
+
+  function paintSticker() {
+    const img = document.getElementById('hero-stk-img');
+    if (!img) return;
+    const name = STICKERS.includes(ownSticker) ? ownSticker : sphereSticker(profile);
+    const url = stickerUrl(name);
+    if (img.getAttribute('src') !== url) img.setAttribute('src', url);
+    const en = (window.userLang || 'en') === 'en';
+    const label = document.getElementById('hero-stk-btn');
+    if (label) label.textContent = en ? 'change' : 'сменить';
+    const heading = document.getElementById('stk-heading');
+    if (heading) heading.textContent = en ? 'Pick your picture' : 'Выбери свою картинку';
+  }
+
+  function loadOwnSticker() {
+    try { ownSticker = localStorage.getItem(STK_KEY) || null; } catch (_) {}
+    try {
+      tg?.CloudStorage?.getItem(STK_KEY, (err, val) => {
+        if (!err && val) { ownSticker = val; paintSticker(); }
+      });
+    } catch (_) {}
+  }
+
+  function saveOwnSticker(name) {
+    ownSticker = name;
+    try { localStorage.setItem(STK_KEY, name); } catch (_) {}
+    try { tg?.CloudStorage?.setItem(STK_KEY, name); } catch (_) {}
+  }
+
+  function openStickerSheet() {
+    const grid = document.getElementById('stk-grid');
+    const sheet = document.getElementById('stk-sheet');
+    if (!grid || !sheet) return;
+    const current = STICKERS.includes(ownSticker) ? ownSticker : sphereSticker(profile);
+    grid.innerHTML = '';
+    STICKERS.forEach((name) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'stk-opt' + (name === current ? ' is-on' : '');
+      const im = document.createElement('img');
+      im.src = stickerUrl(name);
+      im.alt = '';
+      im.loading = 'lazy';
+      b.appendChild(im);
+      b.addEventListener('click', () => {
+        saveOwnSticker(name);
+        paintSticker();
+        sheet.hidden = true;
+        try { tg?.HapticFeedback?.selectionChanged(); } catch (_) {}
+      });
+      grid.appendChild(b);
+    });
+    sheet.hidden = false;
+  }
+
+  function bindSticker() {
+    const label = document.getElementById('hero-stk-btn');
+    label?.addEventListener('click', openStickerSheet);
+    document.getElementById('hero-stk-img')?.addEventListener('click', openStickerSheet);
+    document.getElementById('stk-backdrop')?.addEventListener('click', () => {
+      document.getElementById('stk-sheet').hidden = true;
+    });
+  }
+
   function pickName(user, prof) {
     const own = String(prof?.name || '').trim();
     // the placeholder saved when Space did not understand the name is not shown
-    if (own && !['подруга', 'friend'].includes(own.toLowerCase())) return own;
+    if (own && !['подруга', 'friend'].includes(own.toLowerCase())) return capFirst(own);
     const n = (user?.first_name || user?.username || '').trim();
-    return n || t('friend_default');
+    return n ? capFirst(n) : t('friend_default');
   }
 
   function applyStaticI18n() {
@@ -1482,6 +1578,7 @@
     if (!profile) return;
     applyGreeting();
     renderHeader(user, profile);
+    paintSticker();
     renderMonthGoal(profile);
     renderWeekCard(profile);
     renderTasks(profile, tasks);
@@ -1724,6 +1821,8 @@
   }
 
   function bindEditName() {
+    bindSticker();
+    loadOwnSticker();
     document.getElementById('edit-name-btn')?.addEventListener('click', openEditNameSheet);
     document.getElementById('edit-name-backdrop')?.addEventListener('click', closeEditNameSheet);
     document.getElementById('edit-name-cancel')?.addEventListener('click', closeEditNameSheet);

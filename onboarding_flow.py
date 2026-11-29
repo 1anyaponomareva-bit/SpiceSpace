@@ -4801,6 +4801,7 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         (fe.FLAG_HM, fe.step_hm(data, mt, et)),
         ("fe_when", fe.when_phrase(data, lang)),
         ("fe_freq", str(data.get("freq_code") or "")),
+        ("fe_sphere", str(st.get("fe_sphere") or "")),  # the Mini App picture
     ):
         try:
             updated = db.mark_cycle_flag(cid, key, value)
