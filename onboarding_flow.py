@@ -4710,19 +4710,19 @@ FE_CARD_NOW = "Enough questions. Send the goal card now from what she said. read
 
 
 def fe_next_dig_question(prev_reply: str, lang: str) -> str:
-    """After the spheres (or her own area) the first question is fixed; empty afterwards."""
+    """A sphere typed instead of tapped (or «Другое»): first what she wants to change there."""
     prev = str(prev_reply or "").strip()
-    if prev in (fe.t(lang, "spheres"), fe.t(lang, "other_q")):
+    if prev == fe.t(lang, "spheres"):
         return fe.t(lang, "first_q")
     return ""
 
 
 def fe_dig_answers(turns: list[dict]) -> int:
-    """Her answers since the first question about what to change."""
-    first_q = {fe.t("ru", "first_q"), fe.t("en", "first_q")}
+    """Her answers about the goal: from the option she picked (or the first question) on."""
+    anchors = {fe.t(l, k) for l in ("ru", "en") for k in ("first_q", "sub_q")}
     start = 0
     for i, turn in enumerate(turns):
-        if turn.get("role") == "assistant" and str(turn.get("content") or "").strip() in first_q:
+        if turn.get("role") == "assistant" and str(turn.get("content") or "").strip() in anchors:
             start = i + 1
     return sum(1 for turn in turns[start:] if turn.get("role") == "user")
 

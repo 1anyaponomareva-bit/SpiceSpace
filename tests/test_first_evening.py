@@ -245,7 +245,7 @@ def test_dig_first_question_fixed_then_free():
     import onboarding_flow as ob
     for lang in ("ru", "en"):
         assert ob.fe_next_dig_question(fe.t(lang, "spheres"), lang) == fe.t(lang, "first_q")
-        assert ob.fe_next_dig_question(fe.t(lang, "other_q"), lang) == fe.t(lang, "first_q")
+        assert ob.fe_next_dig_question(fe.t(lang, "other_q"), lang) == ""
         assert ob.fe_next_dig_question(fe.t(lang, "first_q"), lang) == ""
     turns = [{"role": "assistant", "content": fe.t("ru", "spheres")}, {"role": "user", "content": "Здоровье"},
              {"role": "assistant", "content": fe.t("ru", "first_q")}, {"role": "user", "content": "a"}]
@@ -275,3 +275,21 @@ def test_dig_no_card_after_first_answer():
         asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "first_q"), ["m"], "ru"))
     assert sent == [fe.t("ru", "dig_what_if")]
     assert st["step"] == ob.OB_VISION_DIALOG
+
+
+def test_sub_options_fit_one_row():
+    """Anya, 29.11.2026: options under each sphere, one per row, short enough to show whole."""
+    for sphere, opts in fe.SUB.items():
+        assert 4 <= len(opts) <= 5
+        for code, ru, en in opts:
+            assert len(ru) <= 25 and len(en) <= 30, ru
+            assert len(f"fe:sub:{sphere}:{code}".encode()) <= 64
+        kb = fe.sub_keyboard(sphere, "ru")
+        rows = kb.inline_keyboard
+        assert all(len(r) == 1 for r in rows)
+        assert rows[-1][0].text == "Своё ✍️"
+    assert fe.sub_keyboard("other", "ru") is None
+    assert fe.sub_text("health", "weight", "ru") == "Похудеть, подтянуть тело"
+    import onboarding_flow as ob
+    turns = [{"role": "assistant", "content": fe.t("ru", "sub_q")}, {"role": "user", "content": "Начать спорт"}]
+    assert ob.fe_dig_answers(turns) == 1

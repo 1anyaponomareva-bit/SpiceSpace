@@ -90,6 +90,7 @@ T = {
         ),
         "spheres": "Давай найдём одну вещь, которую ты доведёшь до конца за 12 недель. С какой части жизни начнём?",
         "first_q": "Что в этом хочется изменить в первую очередь?",
+        "sub_q": "Что из этого ближе всего?",
         "dig_what_if": "Представь, что через 12 недель это получилось. Что изменится для тебя?",
         "other_q": "Напиши своими словами, о чём речь 🤍 Можно коротко.",
         "why_confirm": (
@@ -193,6 +194,7 @@ T = {
         ),
         "spheres": "Let's find one thing you'll see through in 12 weeks. Which part of life shall we start with?",
         "first_q": "What would you like to change in this first?",
+        "sub_q": "Which of these is closest?",
         "dig_what_if": "Imagine that 12 weeks from now it has worked out. What will change for you?",
         "other_q": "Tell me in your own words what it's about 🤍 Short is fine.",
         "why_confirm": "You said: «{why}». That's your «why», I'll remind you of it on hard days. Keep it?",
@@ -325,6 +327,50 @@ def _options_kb(options: tuple, prefix: str, lang: str, per_row: int = 1) -> Inl
 
 def spheres_keyboard(lang: str) -> InlineKeyboardMarkup:
     return _options_kb(SPHERES, "sph", lang, 2)
+
+
+# Anya, 29.11.2026: «что в этом хочется изменить» put people in a stupor; picking is easier than writing
+SUB = {
+    "health": (("weight", "Похудеть, подтянуть тело", "Lose weight, tone up"),
+               ("sport", "Начать спорт", "Start exercising"),
+               ("food", "Питание", "Eating"),
+               ("sleep", "Сон и энергия", "Sleep and energy"),
+               ("care", "Уход за собой", "Self-care")),
+    "work": (("job", "Найти работу", "Find a job"),
+             ("grow", "Расти на работе", "Grow at work"),
+             ("own", "Своё дело, проект", "My own business or project"),
+             ("new", "Новая профессия", "A new profession")),
+    "money": (("save", "Начать откладывать", "Start saving"),
+              ("earn", "Зарабатывать больше", "Earn more"),
+              ("spend", "Разобраться с тратами", "Sort out my spending"),
+              ("debt", "Закрыть долги", "Pay off debts")),
+    "love": (("close", "Время с близкими", "Time with loved ones"),
+             ("partner", "Отношения с партнёром", "My relationship"),
+             ("find", "Найти пару", "Find a partner"),
+             ("kids", "Отношения с детьми", "Me and my kids")),
+    "inner": (("anx", "Меньше тревоги", "Less anxiety"),
+              ("me", "Время для себя", "Time for myself"),
+              ("conf", "Уверенность в себе", "Self-confidence"),
+              ("spirit", "Духовные практики", "Spiritual practice")),
+}
+SUB_OWN = ("Своё ✍️", "My own ✍️")
+
+
+def sub_keyboard(sphere: str, lang: str) -> InlineKeyboardMarkup | None:
+    """One option per row (long labels stay whole), «Своё ✍️» last."""
+    opts = SUB.get(sphere)
+    if not opts:
+        return None
+    rows = [[(ru if _ru(lang) else en, f"sub:{sphere}:{c}")] for c, ru, en in opts]
+    rows.append([(SUB_OWN[0] if _ru(lang) else SUB_OWN[1], f"sub:{sphere}:own")])
+    return _kb(rows)
+
+
+def sub_text(sphere: str, code: str, lang: str) -> str:
+    for c, ru, en in SUB.get(sphere) or ():
+        if c == code:
+            return ru if _ru(lang) else en
+    return ""
 
 
 def sphere_text(code: str, lang: str) -> str:
