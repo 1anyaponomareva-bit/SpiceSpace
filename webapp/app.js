@@ -230,15 +230,13 @@
   }
 
   // 30.11.2026 (Anya): one sticker on the home screen chosen by the goal sphere; she can pick her own.
-  const STICKERS = ['money-fan', 'money-roll', 'fit-woman', 'gua-sha', 'robe', 'pearl', 'orchid', 'beach-walk',
-    'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'ace-hearts', 'coffee-top', 'bear-mug', 'plane', 'palm',
-    'shell', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'dumbbells', 'avocado-plate', 'bed-crumpled',
+  const STICKERS = ['money-fan', 'fit-woman', 'gua-sha', 'robe', 'pearl', 'orchid',
+    'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'ace-hearts', 'coffee-top', 'bear-mug', 'plane', 'palm', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'dumbbells', 'avocado-plate', 'bed-crumpled',
     'book', 'coconut', 'brush',
     // 30.11.2026: the rest of Anya's pictures
-    'yoga-woman', 'broccoli-woman', 'jade-roller', 'sleep-mask', 'bracelet', 'poodle', 'latte-top', 'matcha-top',
-    'iced-latte', 'iced-matcha', 'avocado-toast', 'brownie', 'veggie-bag', 'money', 'key', 'ace-lucky', 'eight-ball',
-    'alarm-600', 'alarm-530', 'bed', 'foam-roller', 'wrist-weights', 'claw-clip', 'wavy-comb', 'scrunchie',
-    'plane-dark'];
+    'yoga-woman', 'jade-roller', 'sleep-mask', 'poodle', 'latte-top', 'matcha-top',
+    'iced-latte', 'iced-matcha', 'avocado-toast', 'veggie-bag', 'money', 'key', 'ace-lucky', 'eight-ball',
+    'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'claw-clip', 'wavy-comb', 'scrunchie'];
   const STK_KEY = 'home_sticker';
   let ownSticker = null;
 
