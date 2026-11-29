@@ -4291,6 +4291,9 @@ async def handle_onboarding_turn(
         taken = await fe.on_text(context.bot, cid, st, raw, model_names, lang)
         if not taken:
             await msg.reply_text(fe.t(lang, "fix_ask"))
+        elif st.pop("fe_finish", False):
+            await _complete_onboarding(update, context, cid, st, onboarding, histories, user_profiles,
+                                       subscribers, model_names)
         return
 
     if step == OB_VISION_DIALOG:

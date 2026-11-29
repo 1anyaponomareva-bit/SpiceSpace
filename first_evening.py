@@ -143,13 +143,16 @@ T = {
         "plan_when": "⏰ Когда: {when}",
         "next": (
             "Теперь о том, как дальше.\n\n"
-            "Я пишу первой каждый день в {mt} и {et}. Не контролирую каждый шаг и не ругаю. "
+            "Я пишу первой каждый день и напоминаю про твой шаг. Не контролирую каждый шаг и не ругаю. "
             "Если пропустишь, приду с минимумом, чтобы не было второго пропуска подряд. "
             "Нам главное двигаться в сторону намеченной цели!\n\n"
             "Через 7 дней, {weekday}, разберём твою неделю: что было хорошего, как оценишь её от 1 до 10 "
             "и что сделать, чтобы стало лучше и продуктивней. Как тебе такой план?"
         ),
         "fly": "Взлетаем 🚀",
+        "times_after_pay": "Теперь я пишу тебе два раза в день 🤍 Когда удобно? Утром дам шаг на день, вечером спрошу, как прошло.",
+        "times_saved": "Записала: утром в {mt}, вечером в {et} 🤍",
+        "times_other": "Время можно поставить любое в приложении: на главной кнопка «Изменить» 👇",
         "offer": (
             "{first}\n\n"
             "Чтобы я была с тобой все 12 недель, до самой цели, оформи доступ.\n\n"
@@ -251,13 +254,16 @@ T = {
         "plan_when": "⏰ When: {when}",
         "next": (
             "Now, how it goes from here.\n\n"
-            "I write to you first every day at {mt} and {et}. I don't police every step and I don't scold. "
+            "I write to you first every day and remind you of your step. I don't police every step and I don't scold. "
             "If you miss a day, I'll come with the minimum so there's no second miss in a row. "
             "What matters is that we keep moving toward your goal!\n\n"
             "In 7 days, {weekday}, we'll review your week: what was good, how you'd rate it from 1 to 10, "
             "and what would make it better. How does that sound?"
         ),
         "fly": "Let's fly 🚀",
+        "times_after_pay": "Now I write to you twice a day 🤍 When suits you? In the morning I'll send the step for the day, in the evening I'll ask how it went.",
+        "times_saved": "Got it: mornings at {mt}, evenings at {et} 🤍",
+        "times_other": "You can set any time in the app: the «Change» button on the main screen 👇",
         "offer": (
             "{first}\n\n"
             "To have me with you for all 12 weeks, all the way to your goal, get access.\n\n"
@@ -683,7 +689,10 @@ async def _to_times(bot, cid, st, lang):
     st["fe_step"] = ""
     st["weekly_goal"] = weekly_goal(_data(st))
     st["step"] = ob.OB_MORNING_TIME
-    await _send(st, bot, cid, ob.time_pick_question(lang), ob.time_pick_keyboard(lang))
+    # Anya, 29.11.2026: no time question tonight; the usual times until she pays and picks her own
+    st.setdefault("morning_time", "09:00")
+    st.setdefault("evening_time", "21:00")
+    st["fe_finish"] = True
 
 
 async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], lang: str) -> None:
@@ -961,6 +970,16 @@ def week_touch(kind: str, fields: dict, lang: str) -> str:
     if kind == "day3":
         return f"{body}\n\n{t(lang, 'week_day3')}".strip()
     return body
+
+
+FLAG_TIMES = "fe_times"  # she picked her morning / evening times after paying
+
+
+def times_keyboard(lang: str) -> InlineKeyboardMarkup:
+    from onboarding_flow import TIME_PRESETS, time_preset_label
+    rows = [[InlineKeyboardButton(time_preset_label(c, lang), callback_data=f"fe:tm:{c}")] for c, _, _ in TIME_PRESETS]
+    rows.append([InlineKeyboardButton(time_preset_label("other", lang), callback_data="fe:tm:other")])
+    return InlineKeyboardMarkup(rows)
 
 
 def mark_keyboard(lang: str) -> list[list[InlineKeyboardButton]]:

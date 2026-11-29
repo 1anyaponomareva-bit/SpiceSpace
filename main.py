@@ -4592,6 +4592,12 @@ async def _lava_apply_event(bot, ev: dict) -> bool:
                 text=lava_pay.t(lang, kind, end=_lava_end_text(end, lang)),
                 reply_markup=_webapp_keyboard(cid, _user_lang(prof)),
             )
+            flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+            if kind == "paid" and flags.get(fe.FLAG) and not flags.get(fe.FLAG_TIMES):
+                # the first evening skipped the time question: now she gets two messages a day
+                with suppress(Exception):
+                    await bot.send_message(chat_id=cid, text=fe.t(lang, "times_after_pay"),
+                                           reply_markup=fe.times_keyboard(lang))
         return True
     db_store.lava_save_payment(base_row)
     end = str(prof.get("subscription_end") or "")[:10]
@@ -7948,6 +7954,11 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if int(st.get("step") or 0) == ob.OB_FE:
             async with typing_while(context.bot, cid):
                 await fe.on_button(context.bot, cid, st, code, model_names, lang)
+            if st.pop("fe_finish", False):  # 29.11.2026: no time question, the evening ends here
+                shim = SimpleNamespace(message=query.message, effective_chat=update.effective_chat,
+                                       effective_user=update.effective_user, callback_query=None)
+                await ob._complete_onboarding(shim, context, cid, st, onboarding, histories, user_profiles,
+                                              subscribers, model_names)
         return
 
     prof = user_profiles.get(str(cid)) or db_store.get_profile(cid) or {}
@@ -7955,6 +7966,22 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     lang = ui_lang(prof)
     today = _profile_local_date(prof)
+    if code.startswith("tm:"):  # morning / evening times right after paying (29.11.2026)
+        preset = ob.time_preset(code.split(":", 1)[1])
+        with suppress(Exception):
+            updated = db_store.mark_cycle_flag(cid, fe.FLAG_TIMES, today.isoformat())
+            if isinstance(updated, dict):
+                user_profiles[str(cid)] = prof = updated
+        if not preset:
+            await context.bot.send_message(chat_id=cid, text=fe.t(lang, "times_other"),
+                                           reply_markup=_webapp_keyboard(cid, lang))
+            return
+        updated, err = db_store.patch_profile_times(cid, morning_time=preset[0], evening_time=preset[1])
+        if isinstance(updated, dict) and not err:
+            user_profiles[str(cid)] = updated
+        await context.bot.send_message(chat_id=cid, text=fe.t(lang, "times_saved", mt=preset[0].lstrip("0"),
+                                                                 et=preset[1]))
+        return
     if code == "fly":
         if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
             return

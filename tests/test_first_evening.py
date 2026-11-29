@@ -81,8 +81,10 @@ class Steps(unittest.TestCase):
         self.assertIn("записать одну трату", text)
         self.tap("min:now")
         self.tap("min:did")
-        self.assertEqual(self.bot.sent[-2][0], "Первая отметка в твоём планере 🤍")
+        # 29.11.2026: no time question after the minimum, the evening ends
+        self.assertEqual(self.bot.sent[-1][0], "Первая отметка в твоём планере 🤍")
         self.assertEqual(self.st["step"], ob.OB_MORNING_TIME)
+        self.assertTrue(self.st["fe_finish"])
         data = self.st["fe_data"]
         self.assertEqual((data["minutes"], data["when_code"], data["derail"]), (10, "lunch", "Устаю к вечеру"))
         self.assertTrue(data["min_done"])
@@ -150,7 +152,7 @@ class Texts(unittest.TestCase):
         self.assertIn("⏰ Когда: утром до всех дел", plan)
         self.assertTrue(fe.gift_text(data, "ru").endswith("Это мой подарок, он твой."))
         text = fe.next_text("ru", "08:00", "21:00", date(2026, 11, 27))
-        self.assertIn("каждый день в 08:00 и 21:00", text)
+        self.assertIn("каждый день и напоминаю про твой шаг", text)
         self.assertIn("Через 7 дней, в пятницу, разберём", text)
 
     def test_offer(self):
@@ -336,3 +338,21 @@ def test_dont_know_is_not_her_why():
     for txt in ("Не знаю", "не знаю...", "хз", ""):
         assert fe._NO_ANSWER_RE.fullmatch(txt.lower().strip(" .!?…"))
     assert not fe._NO_ANSWER_RE.fullmatch("хочу нравиться себе")
+
+
+def test_no_time_question_tonight():
+    """Anya, 29.11.2026: without access Space writes once a day; times are asked after paying."""
+    import onboarding_flow as ob
+    sent = []
+
+    class B:
+        async def send_message(self, chat_id, text, reply_markup=None, **kw):
+            sent.append(text)
+
+    st = {"fe": True, "fe_data": {"step": "x", "minutes": 15, "freq": "Каждый день"}}
+    asyncio.run(fe._to_times(B(), 1, st, "ru"))
+    assert sent == [] and st["fe_finish"] and st["step"] == ob.OB_MORNING_TIME
+    assert (st["morning_time"], st["evening_time"]) == ("09:00", "21:00")
+    rows = fe.times_keyboard("ru").inline_keyboard
+    assert rows[0][0].callback_data == "fe:tm:8-20" and rows[-1][0].callback_data == "fe:tm:other"
+    assert "{mt}" not in fe.T["ru"]["next"]
