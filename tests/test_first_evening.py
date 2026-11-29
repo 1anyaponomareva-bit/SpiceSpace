@@ -50,62 +50,45 @@ class Steps(unittest.TestCase):
         return self.bot.sent[-1]
 
     def test_whole_evening_with_buttons(self):
+        """30.11.2026: after the goal one summary, then «minimum today?», then the end."""
         run(fe.start(self.bot, 1, self.st, ["m"], "ru"))
         self.assertEqual(self.st["step"], ob.OB_FE)
         text, data = self.bot.sent[-1]
-        # 29.11.2026: why and who she'll be in one message
-        self.assertIn("«хочу спокойно жить»", text)
-        self.assertIn("та, кто спокойно открывает банковское приложение", text)
-        self.assertEqual(data, ["fe:why:y", "fe:why:n", "fe:idn:n"])
-        text, data = self.tap("why:y")
-        self.assertEqual(data, ["fe:act:0", "fe:act:1", "fe:act:own"])
-        text, data = self.tap("act:0")
-        self.assertEqual(text, fe.t("ru", "when", minutes=15))
-        self.assertIn("fe:when:lunch", data)
-        self.tap("when:lunch")
-        text, _ = self.tap("frq:weekdays")
-        self.assertEqual(text, "Обычно: записывать траты - 15 минут.\n"
-                               "В тяжёлый день: записать одну трату - 2 минуты, и это тоже засчитывается.")
-        # 29.11.2026 (books): «the hardest week» and «what knocks you off» are one question;
-        # «I take on too much» makes the step smaller; «what to get ready» is a tip, not a question
-        text, data = self.tap("ver:y")
-        self.assertEqual(text, fe.t("ru", "derail_hard"))
-        self.assertIn("fe:drs:too_much", data)
-        text, data = self.tap("drs:too_much")  # smaller step and «minimum today?» in one message
-        self.assertIn("10 минут", text)
+        self.assertEqual(len(self.bot.sent), 1)  # one message, not four questions
+        for part in ("🎯 Цель", "К 12-й неделе у тебя подушка 30 000 ₽", "👣 План на неделю", "записывать траты",
+                     "🌙 В тяжёлый день", "записать одну трату", "🤍 Зачем", "хочу спокойно жить", "Всё так?"):
+            self.assertIn(part, text)
+        self.assertEqual(data, ["fe:sum:y", "fe:sum:n"])
+        text, data = self.tap("sum:y")
         self.assertIn("А минимум сделаешь сегодня? Это 2 минуты: записать одну трату", text)
         self.assertEqual(data, ["fe:min:now", "fe:min:later"])
         self.tap("min:now")
         self.tap("min:did")
-        # 29.11.2026: no time question after the minimum, the evening ends
         self.assertEqual(self.bot.sent[-1][0], "Первая отметка в твоём планере 🤍")
-        self.assertEqual(self.st["step"], ob.OB_MORNING_TIME)
         self.assertTrue(self.st["fe_finish"])
-        data = self.st["fe_data"]
-        self.assertEqual((data["minutes"], data["when_code"], data["derail"]), (10, "lunch", "Беру слишком много сразу"))
-        self.assertTrue(data["min_done"])
-        self.assertEqual(self.st["weekly_goal"], "записывать траты, 10 мин, по будням")
-        self.assertEqual(fe.step_hm(data, "08:00", "21:00"), "13:00")
+        self.assertTrue(self.st["fe_data"]["min_done"])
+        self.assertEqual(self.st["weekly_goal"], "записывать траты, 15 мин")
 
-    def test_typed_answers_and_said_derail(self):
-        EXTRACT_SAID = {**EXTRACT, "why": "", "identity": "", "derail": "усталость к вечеру"}
+    def test_typed_fix_and_typed_minimum_answer(self):
+        """«Поправлю» with her words; a typed objection to the minimum is a correction, not «tomorrow»."""
+        run(fe.start(self.bot, 1, self.st, ["m"], "ru"))
+        self.tap("sum:n")
+        self.assertIn("Напиши, что поправить", self.bot.sent[-1][0])
 
-        async def model(system, prompt, names, feature):
-            return dict(EXTRACT_SAID if feature == "onb_fe_extract" else VERSIONS)
+        async def edit_model(system, prompt, model_names, feature, max_tokens=350):
+            return {"step": "записывать траты", "step_min": "записать трату из чека"}
 
-        with mock.patch.object(fe, "_ask_model", model):
-            run(fe.start(self.bot, 1, self.st, ["m"], "ru"))
-            # 29.11.2026: no «why» and no identity from her words: no new question, straight to the action
-            self.assertEqual(self.bot.sent[-1][0], fe.t("ru", "action"))
-            self.say("вести таблицу")
-            self.say("в 7:30 утра")
-            self.tap("frq:daily")
-            self.tap("ver:y")
-            text, _ = self.tap("scl:y")
-            self.assertIn("Ты говорила, что обычно мешает усталость к вечеру", text)
-        data = self.st["fe_data"]
-        self.assertEqual((data["action"], data["when"]), ("вести таблицу", "в 7:30 утра"))
-        self.assertEqual(fe.step_hm(data, "09:00", "21:00"), "07:30")
+        with mock.patch.object(fe, "_ask_model", edit_model):
+            text, data = self.say("в тяжёлый день: записать трату из чека")
+        self.assertIn("записать трату из чека", text)
+        self.assertEqual(data, ["fe:sum:y", "fe:sum:n"])
+        self.tap("sum:y")
+        with mock.patch.object(fe, "_ask_model", edit_model):
+            text, data = self.say("мне это не надо, траты уже записаны")
+        self.assertIn("А минимум сделаешь сегодня?", text)  # asked again, not «tomorrow»
+        self.assertNotIn("fe_finish", self.st)
+        text, data = self.say("давай сейчас")
+        self.assertEqual(data, ["fe:min:did"])
 
     def test_smaller_stops(self):
         d = {"minutes": 15, "freq_code": "daily"}

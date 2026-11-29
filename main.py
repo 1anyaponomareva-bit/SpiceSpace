@@ -7982,52 +7982,8 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await context.bot.send_message(chat_id=cid, text=fe.t(lang, "times_saved", mt=preset[0].lstrip("0"),
                                                                  et=preset[1]))
         return
-    if code == "fly":
-        # Anya, 29.11.2026: first the gift (her filled planner as PDF), a pause, then the offer
-        gift_sent = await _fe_send_pdf_gift(context.bot, cid, prof, lang)
-        if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
-            return
-        with suppress(Exception):
-            await lava_pay.load_offers()
-        plans = lava_pay.available_plans()
-        if not plans:
-            return
-        flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
-        if not flags.get(fe.FLAG_BONUS):
-            updated = db_store.mark_cycle_flag(cid, fe.FLAG_BONUS, today.isoformat())
-            if isinstance(updated, dict):
-                user_profiles[str(cid)] = prof = updated
-        summ = db_store.get_daily_summary(cid, today) or {}
-        min_done = db_store.normalize_task_completed(summ.get("task_completed")) in ("true", "partial")
-        prices = {p: lava_pay.shown_price(p, lang) for p in plans}
-
-        async def _offer() -> None:
-            if gift_sent:
-                await asyncio.sleep(FE_OFFER_AFTER_GIFT_S)  # time to open the planner first
-            try:
-                pflags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
-                try:
-                    why = str((json.loads(str(pflags.get("planner") or "{}")) or {}).get("why") or "")
-                except (ValueError, AttributeError):
-                    why = ""
-                try:  # Cialdini: a reason for the price, an honest comparison
-                    cheaper = float(lava_pay.plan_rub("3m")) < 3 * float(lava_pay.plan_rub("1m"))
-                except (TypeError, ValueError):
-                    cheaper = False
-                await context.bot.send_message(
-                    chat_id=cid,
-                    text=fe.offer_text(min_done, lang, goal=str(prof.get("main_goal") or ""), why=why,
-                                       cheaper=cheaper and "3m" in plans and "1m" in plans),
-                    reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
-                )
-                _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)
-            except Exception as e:
-                log.warning("first evening offer failed cid=%s: %s", cid, e)
-
-        if gift_sent and FE_OFFER_AFTER_GIFT_S > 0:
-            asyncio.create_task(_offer())  # in the background: her messages meanwhile are answered
-        else:
-            await _offer()
+    if code == "fly":  # older messages still have the button
+        await _fe_fly(context.bot, cid)
         return
     if code == "think":
         flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
@@ -8044,6 +8000,60 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await asyncio.to_thread(_apply_task_outcome_to_profile, cid, prof, tc, telegram_id=str(cid))
         await context.bot.send_message(chat_id=cid, text=fe.t(lang, "marked"))
         return
+
+
+async def _fe_fly(bot, cid: int) -> None:
+    """After the first evening (30.11.2026: on its own, no «Взлетаем»): the PDF planner as a gift,
+    a minute later the offer with her goal and why."""
+    prof = user_profiles.get(str(cid)) or db_store.get_profile(cid) or {}
+    if not isinstance(prof, dict):
+        return
+    lang = ui_lang(prof)
+    today = _profile_local_date(prof)
+    gift_sent = await _fe_send_pdf_gift(bot, cid, prof, lang)
+    if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
+        return
+    with suppress(Exception):
+        await lava_pay.load_offers()
+    plans = lava_pay.available_plans()
+    if not plans:
+        return
+    flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+    if not flags.get(fe.FLAG_BONUS):
+        updated = db_store.mark_cycle_flag(cid, fe.FLAG_BONUS, today.isoformat())
+        if isinstance(updated, dict):
+            user_profiles[str(cid)] = prof = updated
+    summ = db_store.get_daily_summary(cid, today) or {}
+    min_done = db_store.normalize_task_completed(summ.get("task_completed")) in ("true", "partial")
+    prices = {p: lava_pay.shown_price(p, lang) for p in plans}
+
+    async def _offer() -> None:
+        if gift_sent:
+            await asyncio.sleep(FE_OFFER_AFTER_GIFT_S)  # time to open the planner first
+        try:
+            pflags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+            try:
+                why = str((json.loads(str(pflags.get("planner") or "{}")) or {}).get("why") or "")
+            except (ValueError, AttributeError):
+                why = ""
+            try:  # Cialdini: a reason for the price, an honest comparison
+                cheaper = float(lava_pay.plan_rub("3m")) < 3 * float(lava_pay.plan_rub("1m"))
+            except (TypeError, ValueError):
+                cheaper = False
+            await bot.send_message(
+                chat_id=cid,
+                text=fe.offer_text(min_done, lang, goal=str(prof.get("main_goal") or ""), why=why,
+                                   cheaper=cheaper and "3m" in plans and "1m" in plans),
+                reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
+            )
+            _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)
+        except Exception as e:
+            log.warning("first evening offer failed cid=%s: %s", cid, e)
+
+    if gift_sent and FE_OFFER_AFTER_GIFT_S > 0:
+        asyncio.create_task(_offer())  # in the background: her messages meanwhile are answered
+    else:
+        await _offer()
 
 
 FE_OFFER_AFTER_GIFT_S = 60  # the PDF planner, then a minute later the offer
@@ -10771,6 +10781,7 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["mini_app_url"] = _mini_app_url()
     telegram_app.bot_data["trial_intro_text"] = trial_intro_text
     telegram_app.bot_data["notify_onboarding_done"] = notify_onboarding_done
+    telegram_app.bot_data["fe_fly"] = _fe_fly  # the gift and the offer after the first evening
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
     telegram_app.bot_data["after_weekly_goal_saved"] = _after_weekly_goal_saved

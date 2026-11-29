@@ -4848,17 +4848,17 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
             start = date.fromisoformat(with_cycle)
         except ValueError:
             pass
-    text = fe.next_text(lang, mt, et, start)
+    fly_fn = context.bot_data.get("fe_fly")
 
     async def _next() -> None:
-        # Anya, 29.11.2026: time to open and look through the planner before «how it goes from here»;
-        # in the background so her messages meanwhile are answered as usual
+        # Anya, 30.11.2026: no «как дальше» + «Взлетаем»: a minute to look at the planner, then the PDF
+        # gift and the offer; in the background so her messages meanwhile are answered as usual
         await asyncio.sleep(FE_NEXT_DELAY_S)
         try:
-            await msg.reply_text(text, reply_markup=fe.fly_keyboard(lang))
-            db.save_history_turn(cid, "model", text)
+            if callable(fly_fn):
+                await fly_fn(context.bot, cid)
         except Exception as e:
-            log.warning("first evening next message failed cid=%s: %s", cid, e)
+            log.warning("first evening gift/offer failed cid=%s: %s", cid, e)
 
     if FE_NEXT_DELAY_S <= 0:
         await _next()

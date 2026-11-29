@@ -93,6 +93,13 @@ T = {
         "dream_q": "Представь, что прошло 12 недель и всё получилось. Как выглядит твой день? Что изменилось?",
         "action_q": "Звучит классно! А чтобы к этому прийти, что ты готова начать делать?",
         "other_q": "Напиши своими словами, о чём речь 🤍 Можно коротко.",
+        "sum_goal": "🎯 Цель\n{goal}",
+        "sum_plan": "👣 План на неделю\n{plan}",
+        "sum_min": "🌙 В тяжёлый день\n{step_min}",
+        "sum_why": "🤍 Зачем\n{why}",
+        "sum_q": "Всё так?",
+        "sum_fix_ask": "Напиши, что поправить 🤍 Например: «в тяжёлый день: написать сценарий» или «убери рекламу».",
+        "hard_day_word": "В тяжёлый день",
         "why_identity": (
             "Записала главное:\n\n"
             "🤍 Зачем: «{why}». Буду напоминать это в тяжёлые дни.\n"
@@ -149,7 +156,7 @@ T = {
         "min_now_wait": "Давай! Нажми, когда сделаешь 👇",
         "min_done": "Первая отметка в твоём планере 🤍",
         "min_tomorrow": "Хорошо. Завтра {when} я напомню.",
-        "when_default": "в твоё время",
+        "when_default": "утром",
         "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Это мой подарок, он твой.",
         "program_intro": "Как обещала, твоя программа 💪 Она есть и в планере.",
         "plan_goal": "🎯 Цель: {goal}",
@@ -174,8 +181,9 @@ T = {
             "Но ты и сама знаешь, как бывает: придумать план легко, сложно делать его каждый день. "
             "На 3-4 день устала, навалились дела, захотелось «начать с понедельника», и снова кажется, "
             "что дело в тебе. А дело не в тебе: одной держать себя в руках правда трудно.\n\n"
-            "Для этого я и здесь. Каждый день пишу первой и напоминаю про шаг, в тяжёлый день даю минимум, "
-            "раз в неделю разбираем, что получилось. Без контроля и без ругани.\n\n"
+            "Для этого я и здесь. Каждый день пишу первой и напоминаю про шаг, в тяжёлый день даю минимум. "
+            "Пропустишь - приду с минимумом, чтобы не было второго пропуска подряд. Раз в неделю разбираем, "
+            "сколько процентов плана получилось (85% - уже отлично). Без контроля и без ругани.\n\n"
             "Давай пройдём все 12 недель вместе, до самой цели. 3 месяца - это ровно весь путь{cheaper}, "
             "и если решишь сегодня, дарю ещё 2 недели: на итоги и план следующего цикла. "
             "Отменить можно в любой момент."
@@ -238,6 +246,13 @@ T = {
         "dream_q": "Imagine 12 weeks have passed and everything worked out. What does your day look like? What has changed?",
         "action_q": "Sounds great! And to get there, what are you ready to start doing?",
         "other_q": "Tell me in your own words what it's about 🤍 Short is fine.",
+        "sum_goal": "🎯 Goal\n{goal}",
+        "sum_plan": "👣 Plan for the week\n{plan}",
+        "sum_min": "🌙 On a hard day\n{step_min}",
+        "sum_why": "🤍 Why\n{why}",
+        "sum_q": "Is that right?",
+        "sum_fix_ask": "Tell me what to change 🤍 For example: «on a hard day: write a script» or «drop the ads».",
+        "hard_day_word": "On a hard day",
         "why_identity": (
             "Here's the main thing:\n\n"
             "🤍 Why: «{why}». I'll remind you of it on hard days.\n"
@@ -290,7 +305,7 @@ T = {
         "min_now_wait": "Go! Tap when it's done 👇",
         "min_done": "The first mark in your planner 🤍",
         "min_tomorrow": "Okay. Tomorrow {when} I'll remind you.",
-        "when_default": "at your time",
+        "when_default": "in the morning",
         "gift": "I've put together your planner for this week - everything we agreed on is there. It's my gift, it's yours.",
         "program_intro": "As promised, here is your program 💪 It's in your planner too.",
         "plan_goal": "🎯 Goal: {goal}",
@@ -426,7 +441,7 @@ Never invent facts. Use her language."""
 _VERSIONS_SYSTEM = """Make two versions of one regular step. Reply with JSON only:
 {"step": "...", "step_min": "...", "prep": ["...", "..."]}
 step: the action as she agreed, short (up to 7 words), infinitive in Russian, without the duration.
-step_min: the same action shrunk to 2 minutes (up to 7 words), something she can always do.
+step_min: the smallest version of her plan, about 2 minutes, built only from actions she named in the talk (up to 10 words). Never invent a task she did not mention or said is already done.
 prep: 1-2 things she can get ready tonight so the step is in plain sight tomorrow (up to 5 words each, like "положить коврик у кровати").
 Keep her words. Never add bans, numbers she did not give, or advice. Use her language."""
 
@@ -574,10 +589,13 @@ async def apply_edit(data: dict, model_names: list[str], edit: str) -> dict:
 
 
 async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
+    plan = "; ".join(data.get("tactics") or [])
     prompt = (
         f"Goal: {data.get('goal')}\nAction she chose: {data.get('action')}\n"
-        f"When: {data.get('when')}\nHow often: {data.get('freq')}"
+        + (f"Her plan: {plan}\n" if plan else "")
+        + f"When: {data.get('when')}\nHow often: {data.get('freq')}"
         + (f"\nHer correction: {edit}" if edit else "")
+        + (f"\n\nThe talk:\n{data.get('talk')}" if data.get("talk") else "")
     )
     out = await _ask_model(_VERSIONS_SYSTEM, prompt, model_names, "onb_fe_versions")
     step = _clean(out.get("step"), 120) or _clean(data.get("action"), 120)
@@ -618,11 +636,37 @@ async def start(bot, cid: int, st: dict, model_names: list[str], lang: str) -> N
     data = _data(st)
     data["goal"] = str(st.get("main_goal") or "").strip()
     st["_models"] = list(model_names or [])
+    data["talk"] = _dialog_text(st)[-3000:]
     data.update(await extract(st, model_names))
+    if is_plan(data) and not data.get("card_step"):
+        data["card_step"] = data["tactics"][0]
+    data["action"] = data.get("card_step") or (data.get("actions") or [""])[0] or data["goal"]
+    data.update(await versions(data, model_names))
+    data.setdefault("minutes", 15)
+    await _show_summary(bot, cid, st, lang)
+
+
+def summary_body(data: dict, lang: str) -> str:
+    """Goal, plan for the week, the hard day, why: one message (30.11.2026)."""
+    goal = re.sub(r"\s*(Подходит такая цель\?|Does this goal [^?]*\?)\s*$", "", str(data.get("goal") or "").strip())
+    if is_plan(data):
+        plan = plan_lines(data)
+    else:
+        unit = "минут" if _ru(lang) else "minutes"
+        plan = f"• {data.get('step')}, {data.get('minutes') or 15} {unit}" + (
+            f", {str(data.get('freq')).lower()}" if data.get("freq") else "")
+    parts = [str(t(lang, "sum_goal", goal=goal)), str(t(lang, "sum_plan", plan=plan))]
+    if data.get("step_min"):
+        parts.append(str(t(lang, "sum_min", step_min=data["step_min"])))
     if data.get("why"):
-        await _ask_why_confirm(bot, cid, st, lang)
-    else:  # Anya, 29.11.2026: no new «why» question after the goal is confirmed
-        await _ask_identity(bot, cid, st, lang)
+        parts.append(str(t(lang, "sum_why", why=data["why"])))
+    return "\n\n".join(parts)
+
+
+async def _show_summary(bot, cid, st, lang):
+    st["fe_step"] = "summary"
+    await _send(st, bot, cid, summary_body(_data(st), lang) + "\n\n" + str(t(lang, "sum_q")),
+                _kb([[(t(lang, "yes"), "sum:y"), (t(lang, "fix"), "sum:n")]]))
 
 
 async def _ask_why_confirm(bot, cid, st, lang):
@@ -772,12 +816,7 @@ async def _ask_prep(bot, cid, st, lang):
 async def _ask_min_today(bot, cid, st, lang, lead: str = ""):
     st["fe_step"] = "min_today"
     data = _data(st)
-    prep = (data.get("prep") or [""])[0]
-    if prep and not data.get("prep_pick"):
-        data["prep_pick"] = prep
     text = str(t(lang, "min_today_own" if data.get("min_own") else "min_today", step_min=data["step_min"]))
-    if prep:  # 29.11.2026: a tip, not one more question
-        text = str(t(lang, "prep_line", prep=prep)).strip() + "\n\n" + text
     if lead:
         text = f"{lead}\n\n{text}"
     await _send(st, bot, cid, text,
@@ -810,6 +849,13 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
     data["lang"] = lang
     kind, _, val = code.partition(":")
     step = st.get("fe_step") or ""
+    if kind == "sum" and step == "summary":
+        if val == "y":
+            await _ask_min_today(bot, cid, st, lang)
+        else:
+            st["fe_step"] = "summary_fix"
+            await _send(st, bot, cid, t(lang, "sum_fix_ask"))
+        return
     if kind == "why" and step == "why_confirm":
         if val == "y":
             await _ask_identity(bot, cid, st, lang)
@@ -903,6 +949,22 @@ async def on_text(bot, cid: int, st: dict, raw: str, model_names: list[str], lan
     step = st.get("fe_step") or ""
     if not text:
         return False
+    if step in ("summary", "summary_fix"):
+        if re.search(r"\bзачем\b|\bwhy\b", text, re.I) and ":" in text:
+            data["why"] = _clean(text.split(":", 1)[1], 400)
+        else:
+            data.update(await apply_edit(data, model_names, text))
+        await _show_summary(bot, cid, st, lang)
+        return True
+    if step == "min_today" and not re.search(r"\b(завтра|не сейчас|потом|нет|no|later|tomorrow)\b", text, re.I):
+        if _DONE_RE.search(text) or re.search(r"\b(да|сейчас|сделаю|yes|now|ok|ок)\b", text, re.I):
+            st["fe_step"] = "min_wait"
+            await _send(st, bot, cid, t(lang, "min_now_wait"), _kb([[(t(lang, "did"), "min:did")]]))
+            return True
+        # 30.11.2026: «Мне не надо его поправлять, бот готов» is a correction, not «tomorrow»
+        data.update(await apply_edit(data, model_names, f"{t(lang, 'hard_day_word')}: {text}"))
+        await _ask_min_today(bot, cid, st, lang)
+        return True
     if step in ("why_ask", "why_write", "why_confirm"):
         if _NO_ANSWER_RE.fullmatch(text.lower().strip(" .!?…")):  # «не знаю» is not her «why»
             data["why"] = ""
@@ -1014,8 +1076,8 @@ def plan_text(data: dict, lang: str) -> str:
 
 
 def gift_text(data: dict, lang: str) -> str:
-    plan = plan_text(data, lang)
-    return f"{plan}\n\n{t(lang, 'gift')}" if plan else str(t(lang, "gift"))
+    """The summary was just shown: the gift message does not repeat it (30.11.2026)."""
+    return str(t(lang, "gift"))
 
 
 def next_text(lang: str, mt: str, et: str, start: date) -> str:
