@@ -4709,7 +4709,8 @@ Do not suggest goals, give no advice, recipes or exercises, never say a goal is 
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
-FE_NEXT_DELAY_S = 60  # the planner, then a minute later «how it goes from here» with «Взлетаем»
+FE_NEXT_DELAY_S = 60  # the planner, then a minute later the program (or the PDF gift)
+FE_PROGRAM_PAUSE_S = 60  # Anya, 30.11.2026: a minute to read the program before the PDF gift
 FE_MIN_ANSWERS = 3  # the dream, the action and at least one detail come first
 FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "
@@ -4829,19 +4830,26 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         fe.gift_text(data, lang),
         reply_markup=InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]]),
     )
-    # Anya, 29.11.2026: the program Space promised, not «go and find one»
-    if data.get("program_need"):
+    model_names = context.bot_data.get("claude_model_names") or []
+
+    async def _program() -> bool:
+        """Anya, 29.11.2026: the program Space promised, not «go and find one».
+        30.11.2026: not together with the planner link: she looks at the planner first."""
+        if not data.get("program_need"):
+            return False
         async with typing_while(context.bot, cid):
-            prog = await fe.program(data, context.bot_data.get("claude_model_names") or [], lang)
-        if prog:
-            await msg.reply_text(f"{fe.t(lang, 'program_intro')}\n\n{prog}")
-            try:
-                fields = {**fields, "program": prog}
-                updated = db.mark_cycle_flag(cid, "planner", json.dumps(fields, ensure_ascii=False))
-                if isinstance(updated, dict):
-                    profile.update(updated)
-            except Exception as e:
-                log.warning("first evening program not saved cid=%s: %s", cid, e)
+            prog = await fe.program(data, model_names, lang)
+        if not prog:
+            return False
+        await context.bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}")
+        try:
+            updated = db.mark_cycle_flag(cid, "planner", json.dumps({**fields, "program": prog}, ensure_ascii=False))
+            if isinstance(updated, dict):
+                profile.update(updated)
+        except Exception as e:
+            log.warning("first evening program not saved cid=%s: %s", cid, e)
+        return True
+
     start = today
     with_cycle = str(profile.get("cycle_start_date") or "")[:10]
     if with_cycle:
@@ -4855,6 +4863,11 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         # Anya, 30.11.2026: no «как дальше» + «Взлетаем»: a minute to look at the planner, then the PDF
         # gift and the offer; in the background so her messages meanwhile are answered as usual
         await asyncio.sleep(FE_NEXT_DELAY_S)
+        try:
+            if await _program() and FE_PROGRAM_PAUSE_S > 0:
+                await asyncio.sleep(FE_PROGRAM_PAUSE_S)  # time to read the program before the PDF
+        except Exception as e:
+            log.warning("first evening program failed cid=%s: %s", cid, e)
         try:
             if callable(fly_fn):
                 await fly_fn(context.bot, cid)
