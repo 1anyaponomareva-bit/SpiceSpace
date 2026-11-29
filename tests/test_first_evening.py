@@ -156,8 +156,8 @@ class Texts(unittest.TestCase):
         self.assertIn("Через 7 дней, в пятницу, разберём", text)
 
     def test_offer(self):
-        self.assertTrue(fe.offer_text(True, "ru").startswith("Первая неделя уже в планере, и первый шаг сделан 🤍"))
-        self.assertTrue(fe.offer_text(False, "ru").startswith("Первая неделя уже в планере, завтра первый шаг 🤍"))
+        self.assertTrue(fe.offer_text(True, "ru").startswith("План у тебя есть, и первый шаг уже сделан 🤍"))
+        self.assertTrue(fe.offer_text(False, "ru").startswith("План у тебя есть, и завтра первый шаг 🤍"))
         kb = fe.offer_keyboard("ru", {"3m": "2490 ₽", "1m": "990 ₽"}, ["1m", "3m"], bonus=True)
         rows = [(b.text, b.callback_data) for r in kb.inline_keyboard for b in r]
         self.assertEqual(rows, [("3 месяца · 2490 ₽ + 2 недели в подарок", "lava:buy:3m"),

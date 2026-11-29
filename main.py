@@ -7983,6 +7983,8 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
                                                                  et=preset[1]))
         return
     if code == "fly":
+        # Anya, 29.11.2026: first the gift (her filled planner as PDF), a pause, then the offer
+        gift_sent = await _fe_send_pdf_gift(context.bot, cid, prof, lang)
         if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
             return
         with suppress(Exception):
@@ -7998,12 +8000,24 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         summ = db_store.get_daily_summary(cid, today) or {}
         min_done = db_store.normalize_task_completed(summ.get("task_completed")) in ("true", "partial")
         prices = {p: lava_pay.shown_price(p, lang) for p in plans}
-        await context.bot.send_message(
-            chat_id=cid,
-            text=fe.offer_text(min_done, lang),
-            reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
-        )
-        _pay_mark(cid, "open", prof)
+
+        async def _offer() -> None:
+            if gift_sent:
+                await asyncio.sleep(FE_OFFER_AFTER_GIFT_S)  # time to open the planner first
+            try:
+                await context.bot.send_message(
+                    chat_id=cid,
+                    text=fe.offer_text(min_done, lang),
+                    reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
+                )
+                _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)
+            except Exception as e:
+                log.warning("first evening offer failed cid=%s: %s", cid, e)
+
+        if gift_sent and FE_OFFER_AFTER_GIFT_S > 0:
+            asyncio.create_task(_offer())  # in the background: her messages meanwhile are answered
+        else:
+            await _offer()
         return
     if code == "think":
         flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
@@ -8020,6 +8034,40 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await asyncio.to_thread(_apply_task_outcome_to_profile, cid, prof, tc, telegram_id=str(cid))
         await context.bot.send_message(chat_id=cid, text=fe.t(lang, "marked"))
         return
+
+
+FE_OFFER_AFTER_GIFT_S = 60  # the PDF planner, then a minute later the offer
+
+
+async def _fe_send_pdf_gift(bot, cid: int, profile: dict, lang: str) -> bool:
+    """Her planner for all 12 weeks, filled from the first evening (Russian template only)."""
+    import io
+    import pdf_planner
+
+    if not is_ru(lang):
+        return False
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    if flags.get("fe_pdf"):
+        return False  # «Взлетаем» tapped twice: one gift
+    try:
+        fields = json.loads(str(flags.get("planner") or "{}"))
+    except ValueError:
+        fields = {}
+    data = await asyncio.to_thread(pdf_planner.build, fields if isinstance(fields, dict) else {},
+                                   str(profile.get("main_goal") or ""), str(profile.get("weekly_goal") or ""))
+    if not data:
+        return False
+    try:
+        await bot.send_document(chat_id=cid, document=io.BytesIO(data), filename=pdf_planner.FILENAME,
+                                caption=fe.t(lang, "gift_pdf"))
+    except Exception as e:
+        log.warning("pdf planner send failed cid=%s: %s", cid, e)
+        return False
+    with suppress(Exception):
+        updated = db_store.mark_cycle_flag(cid, "fe_pdf", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if isinstance(updated, dict):
+            user_profiles[str(cid)] = updated
+    return True
 
 
 async def _fe_week_touch(bot, cid: int, profile: dict, now_local: datetime, user_profiles: dict[str, dict]) -> None:

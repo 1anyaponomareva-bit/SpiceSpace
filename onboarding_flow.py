@@ -4725,6 +4725,17 @@ def fe_next_dig_question(prev_reply: str, lang: str) -> str:
     return ""
 
 
+def fe_dream_answer(turns: list[dict]) -> str:
+    """Her answer to the dream question (12 weeks later, how her day looks)."""
+    dream_q = {fe.t("ru", "dream_q"), fe.t("en", "dream_q")}
+    for i, turn in enumerate(turns):
+        if turn.get("role") == "assistant" and str(turn.get("content") or "").strip() in dream_q:
+            for nxt in turns[i + 1:]:
+                if nxt.get("role") == "user":
+                    return " ".join(str(nxt.get("content") or "").split())
+    return ""
+
+
 def fe_dig_answers(turns: list[dict]) -> int:
     """Her answers about the goal: from the dream question on."""
     anchors = {fe.t(l, k) for l in ("ru", "en") for k in ("first_q", "dream_q")}
@@ -4781,6 +4792,9 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
     et = str(profile.get("evening_time") or "21:00")
     today = datetime.now(tz).date()
     fields = fe.planner_fields(data, lang)
+    dream = fe_dream_answer(st.get("vision_turns") or [])
+    if dream:
+        fields["dream"] = dream[:400]
     for key, value in (
         ("planner", json.dumps(fields, ensure_ascii=False)),
         (fe.FLAG, today.isoformat()),
