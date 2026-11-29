@@ -128,6 +128,9 @@ T = {
             "Твой план на неделю:\n{plan}\n\n"
             "В тяжёлый день: {step_min} - 2 минуты, и это тоже засчитывается."
         ),
+        "versions_plan_own": "Твой план на неделю:\n{plan}\n\nВ тяжёлый день: {step_min}, и это тоже засчитывается.",
+        "versions_own": "Обычно: {step} - {minutes} минут.\nВ тяжёлый день: {step_min}, и это тоже засчитывается.",
+        "min_today_own": "А минимум сделаешь сегодня? {step_min}",
         "scale_plan": "Представь самую тяжёлую неделю: завал, болеешь, всё валится из рук. Такой план потянешь?",
         "derail_said": (
             "Ты говорила, что обычно мешает {derail}. Если так будет - делаешь минимум: {step_min}, "
@@ -268,6 +271,9 @@ T = {
             "Your plan for the week:\n{plan}\n\n"
             "On a hard day: {step_min} - 2 minutes, and it counts too."
         ),
+        "versions_plan_own": "Your plan for the week:\n{plan}\n\nOn a hard day: {step_min}, and it counts too.",
+        "versions_own": "Usually: {step} - {minutes} minutes.\nOn a hard day: {step_min}, and it counts too.",
+        "min_today_own": "And will you do the minimum today? {step_min}",
         "scale_plan": "Picture your hardest week: swamped, sick, everything falling apart. Could you still keep this plan?",
         "derail_said": (
             "You said what usually gets in the way is {derail}. If that happens, you do the minimum: "
@@ -533,6 +539,40 @@ async def program(data: dict, model_names: list[str], lang: str) -> str:
     return text[:1500]
 
 
+_EDIT_SYSTEM = """She asked to change her weekly plan. Apply her correction exactly and keep everything she did not mention.
+Reply with JSON only: {"tactics": ["...", "..."], "step": "...", "step_min": "..."}
+tactics: the plan items after her correction (same format: infinitive with how often and how long, up to 10 words each); empty list if the plan has one action.
+step: the main action, infinitive, without numbers, up to 7 words.
+step_min: what she does on a hard day. If she told it, use her own words (several things joined with «или»), up to 12 words.
+Never keep an old version she asked to replace. Use her language."""
+
+_HARD_RE = re.compile(r"тяж[её]л|hard day|minimum|минимум", re.I)
+
+
+async def apply_edit(data: dict, model_names: list[str], edit: str) -> dict:
+    """«Поправлю» on the plan (29.11.2026: her hard-day wording was ignored and the same text came back)."""
+    plan = "\n".join(f"- {x}" for x in data.get("tactics") or []) or f"- {data.get('step')}"
+    prompt = (f"Goal: {data.get('goal')}\nPlan:\n{plan}\nHard day: {data.get('step_min')}\n"
+              f"Her correction: {edit}")
+    out = await _ask_model(_EDIT_SYSTEM, prompt, model_names, "onb_fe_edit")
+    res: dict = {}
+    tactics = [_clean(x, 120) for x in (out.get("tactics") or []) if _clean(x, 120)][:4]
+    if len(tactics) >= 2:
+        res["tactics"] = tactics
+    if _clean(out.get("step"), 120):
+        res["step"] = _clean(out.get("step"), 120)
+    new_min = _clean(out.get("step_min"), 160)
+    if _HARD_RE.search(edit) and (not new_min or new_min == _clean(data.get("step_min"), 160)):
+        # she spoke about the hard day: her own words, whatever the model did
+        words = edit.split(":", 1)[1] if ":" in edit else re.sub(r"^\s*в\s+тяж\w*\s+\w+\s*", "", edit, flags=re.I)
+        new_min = _clean(words, 160)
+    if new_min:
+        res["step_min"] = new_min
+        if _HARD_RE.search(edit):
+            res["min_own"] = True
+    return res
+
+
 async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
     prompt = (
         f"Goal: {data.get('goal')}\nAction she chose: {data.get('action')}\n"
@@ -654,7 +694,10 @@ async def _ask_freq(bot, cid, st, lang):
 
 async def _make_versions(bot, cid, st, lang, model_names, edit=""):
     data = _data(st)
-    data.update(await versions(data, model_names, edit))
+    if edit and data.get("step_min"):
+        data.update(await apply_edit(data, model_names, edit))
+    else:
+        data.update(await versions(data, model_names, edit))
     data.setdefault("minutes", 15)
     await _show_versions(bot, cid, st, lang)
 
@@ -666,9 +709,10 @@ async def _show_versions(bot, cid, st, lang):
 
 
 def versions_text(data: dict, lang: str) -> str:
+    own = "_own" if data.get("min_own") else ""  # her own hard-day plan: not «2 minutes»
     if is_plan(data):
-        return str(t(lang, "versions_plan", plan=plan_lines(data), step_min=data["step_min"]))
-    return str(t(lang, "versions", step=data["step"], minutes=data["minutes"], step_min=data["step_min"]))
+        return str(t(lang, "versions_plan" + own, plan=plan_lines(data), step_min=data["step_min"]))
+    return str(t(lang, "versions" + own, step=data["step"], minutes=data["minutes"], step_min=data["step_min"]))
 
 
 async def _ask_scale(bot, cid, st, lang):
@@ -731,7 +775,7 @@ async def _ask_min_today(bot, cid, st, lang, lead: str = ""):
     prep = (data.get("prep") or [""])[0]
     if prep and not data.get("prep_pick"):
         data["prep_pick"] = prep
-    text = str(t(lang, "min_today", step_min=data["step_min"]))
+    text = str(t(lang, "min_today_own" if data.get("min_own") else "min_today", step_min=data["step_min"]))
     if prep:  # 29.11.2026: a tip, not one more question
         text = str(t(lang, "prep_line", prep=prep)).strip() + "\n\n" + text
     if lead:

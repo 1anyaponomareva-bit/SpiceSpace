@@ -381,3 +381,16 @@ def test_no_repeats_after_the_goal():
     text, codes = sent[-1]
     assert text.startswith("Поняла. В такие дни хватит минимума") and "А минимум сделаешь сегодня?" in text
     assert codes == ["fe:min:now", "fe:min:later"] and "Договорились" not in text
+
+
+def test_plan_fix_uses_her_words():
+    """29.11.2026: «В тяжелые дни: написать сценарий, проанализировать данные» was ignored."""
+    data = {"goal": "бот", "tactics": ["дорабатывать бота по 2 часа в день", "выкладывать контент каждый день"],
+            "step": "дорабатывать бота", "step_min": "открыть бота и поправить одну деталь"}
+
+    async def same(system, prompt, models, feature, max_tokens=350):  # the model gives the old text back
+        return {"tactics": data["tactics"], "step": "дорабатывать бота", "step_min": data["step_min"]}
+
+    with mock.patch.object(fe, "_ask_model", same):
+        res = asyncio.run(fe.apply_edit(data, ["m"], "В тяжелые дни: написать сценарий для ролика, проанализировать данные"))
+    assert res["step_min"] == "написать сценарий для ролика, проанализировать данные"
