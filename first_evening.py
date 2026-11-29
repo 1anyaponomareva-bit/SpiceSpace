@@ -44,7 +44,7 @@ GREETING_RU = (
 GREETING_EN = (
     "Hi 👋 I'm Space 🤍\n\n"
     "I help you finish one goal you've started more than once.\n\n"
-    "Tonight, in 10 minutes, we'll put together your 12-week plan and take the first step. "
+    "Today, in 10 minutes, we'll put together your 12-week plan and take the first step. "
     "After that, I write to you first every day.\n\n"
     "What's your name?"
 )
