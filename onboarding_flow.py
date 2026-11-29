@@ -4709,6 +4709,7 @@ Do not suggest goals, give no advice, recipes or exercises, never say a goal is 
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
+FE_NEXT_DELAY_S = 60  # the planner, then a minute later «how it goes from here» with «Взлетаем»
 FE_MIN_ANSWERS = 3  # the dream, the action and at least one detail come first
 FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "
@@ -4826,7 +4827,6 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
                     profile.update(updated)
             except Exception as e:
                 log.warning("first evening program not saved cid=%s: %s", cid, e)
-    await asyncio.sleep(2)
     start = today
     with_cycle = str(profile.get("cycle_start_date") or "")[:10]
     if with_cycle:
@@ -4835,8 +4835,18 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         except ValueError:
             pass
     text = fe.next_text(lang, mt, et, start)
-    await msg.reply_text(text, reply_markup=fe.fly_keyboard(lang))
-    try:
-        db.save_history_turn(cid, "model", text)
-    except Exception as e:
-        log.warning("save first evening turn failed cid=%s: %s", cid, e)
+
+    async def _next() -> None:
+        # Anya, 29.11.2026: time to open and look through the planner before «how it goes from here»;
+        # in the background so her messages meanwhile are answered as usual
+        await asyncio.sleep(FE_NEXT_DELAY_S)
+        try:
+            await msg.reply_text(text, reply_markup=fe.fly_keyboard(lang))
+            db.save_history_turn(cid, "model", text)
+        except Exception as e:
+            log.warning("first evening next message failed cid=%s: %s", cid, e)
+
+    if FE_NEXT_DELAY_S <= 0:
+        await _next()
+    else:
+        asyncio.create_task(_next())
