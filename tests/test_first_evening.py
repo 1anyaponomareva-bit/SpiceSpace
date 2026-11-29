@@ -238,3 +238,16 @@ class WeekTouch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fixed_dig_questions_in_order():
+    """Anya, 29.11.2026: after the sphere, three questions always go in order; the card only after the third."""
+    import onboarding_flow as ob
+    for lang in ("ru", "en"):
+        assert ob.fe_next_dig_question(fe.t(lang, "spheres"), lang) == fe.t(lang, "first_q")
+        assert ob.fe_next_dig_question(fe.t(lang, "other_q"), lang) == fe.t(lang, "first_q")
+        assert ob.fe_next_dig_question(fe.t(lang, "first_q"), lang) == fe.t(lang, "dig_q2")
+        assert ob.fe_next_dig_question(fe.t(lang, "dig_q2"), lang) == fe.t(lang, "dig_q3")
+        assert ob.fe_next_dig_question(fe.t(lang, "dig_q3"), lang) == ""
+    assert fe.t("ru", "dig_q2") == "А когда получится, что станет по-другому для тебя?"
+    assert fe.t("ru", "dig_q3") == "А почему это важно именно тебе, именно сейчас?"

@@ -4318,8 +4318,17 @@ async def handle_onboarding_turn(
 
         prev_reply = _last_assistant_reply(turns)
         same_streak = _assistant_same_question_streak(turns)
+        fe_card = False
+        if st.get("fe"):
+            # Anya, 29.11.2026: the three questions always go in order, the card only after the third
+            nxt = fe_next_dig_question(prev_reply, lang)
+            if nxt:
+                turns.append({"role": "assistant", "content": nxt})
+                await msg.reply_text(nxt)
+                return
+            fe_card = prev_reply.strip() == fe.t(lang, "dig_q3")
         dig_hint = ""
-        if _looks_like_concrete_goal(raw):
+        if _looks_like_concrete_goal(raw) and not st.get("fe"):
             dig_hint = (
                 "She already named a concrete goal. If her words already show why it matters, "
                 "do not ask why: send the goal card. Ask one question only if a fact needed for "
@@ -4333,7 +4342,7 @@ async def handle_onboarding_turn(
             )
         vis_hint = dig_hint or _switch_approach_hint(lang)
         if st.get("fe"):
-            vis_hint = f"{vis_hint}\n\n{FE_DIG_HINT}"
+            vis_hint = FE_CARD_HINT if fe_card else f"{vis_hint}\n\n{FE_DIG_HINT}"
         async with typing_while(context.bot, cid):
             if same_streak >= 2 or dig_hint or st.get("fe"):
                 result = await _claude_vision_dialog(
@@ -4682,6 +4691,22 @@ FE_DIG_HINT = (
     "different for her; 3) why it matters to her, right now (her own words). Do not suggest goals. "
     "Send the card after her answer to the third question, or earlier if all three are already clear."
 )
+FE_CARD_HINT = (
+    "First evening (Anya, 29.11.2026): she has answered all three questions. Send the goal card now, built "
+    "from her own words (the real goal often sounds in the 2nd or 3rd answer). Set ready_for_goal=true."
+)
+
+
+def fe_next_dig_question(prev_reply: str, lang: str) -> str:
+    """The fixed first-evening question after the one she just answered; empty when the card is next."""
+    order = {
+        fe.t(lang, "spheres"): "first_q",
+        fe.t(lang, "other_q"): "first_q",
+        fe.t(lang, "first_q"): "dig_q2",
+        fe.t(lang, "dig_q2"): "dig_q3",
+    }
+    key = order.get(str(prev_reply or "").strip())
+    return fe.t(lang, key) if key else ""
 
 
 async def send_fe_spheres(reply, st: dict, lang: str) -> None:

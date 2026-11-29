@@ -90,6 +90,8 @@ T = {
         ),
         "spheres": "Давай найдём одну вещь, которую ты доведёшь до конца за 12 недель. С какой части жизни начнём?",
         "first_q": "Что в этом хочется изменить в первую очередь?",
+        "dig_q2": "А когда получится, что станет по-другому для тебя?",
+        "dig_q3": "А почему это важно именно тебе, именно сейчас?",
         "other_q": "Напиши своими словами, о чём речь 🤍 Можно коротко.",
         "why_confirm": (
             "Ты сказала: «{why}». Это твоё «зачем», я буду напоминать его в тяжёлые дни. Оставим так?"
@@ -192,6 +194,8 @@ T = {
         ),
         "spheres": "Let's find one thing you'll see through in 12 weeks. Which part of life shall we start with?",
         "first_q": "What would you like to change in this first?",
+        "dig_q2": "And when it works out, what will be different for you?",
+        "dig_q3": "And why does it matter to you, right now?",
         "other_q": "Tell me in your own words what it's about 🤍 Short is fine.",
         "why_confirm": "You said: «{why}». That's your «why», I'll remind you of it on hard days. Keep it?",
         "why_ask": "And why does this matter to you, right now?",
