@@ -141,7 +141,8 @@ def build(
         past = [r for r in rows if not r["future"]]
         if past:  # 12 Week Year: the week in percent of the plan, 85% is already great
             got = sum(1.0 if r["mark"] == "done" else 0.5 if r["mark"] == "min" else 0.0 for r in past)
-            week["pct"] = int(round(100 * got / len(past)))
+            # Anya, 30.11.2026: of the whole week, like the 7 circles (1.5 of 7 days is 21%, not 75%)
+            week["pct"] = int(round(100 * got / max(1, len(rows))))
         res = _result_for(ws, week_summaries)
         if res:
             week["result"] = res
