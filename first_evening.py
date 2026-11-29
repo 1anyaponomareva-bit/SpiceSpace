@@ -90,7 +90,7 @@ T = {
         ),
         "spheres": "Давай выберем одну цель, которую ты доведёшь до конца за 12 недель. С какой части жизни начнём?",
         "first_q": "Что в этом хочется изменить в первую очередь?",
-        "dream_q": "Представь: прошло 12 недель, и в этом всё получилось так, как ты хотела. Как выглядит твой день? Что изменилось?",
+        "dream_q": "Представь, что прошло 12 недель и всё получилось. Как выглядит твой день? Что изменилось?",
         "action_q": "Звучит классно! А чтобы к этому прийти, что ты готова начать делать?",
         "other_q": "Напиши своими словами, о чём речь 🤍 Можно коротко.",
         "why_confirm": (
@@ -222,7 +222,7 @@ T = {
         ),
         "spheres": "Let's pick one goal you'll see through in 12 weeks. Which part of life shall we start with?",
         "first_q": "What would you like to change in this first?",
-        "dream_q": "Imagine: 12 weeks have passed and in this area everything worked out the way you wanted. What does your day look like? What has changed?",
+        "dream_q": "Imagine 12 weeks have passed and everything worked out. What does your day look like? What has changed?",
         "action_q": "Sounds great! And to get there, what are you ready to start doing?",
         "other_q": "Tell me in your own words what it's about 🤍 Short is fine.",
         "why_confirm": "You said: «{why}». That's your «why», I'll remind you of it on hard days. Keep it?",
