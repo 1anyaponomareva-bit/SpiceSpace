@@ -240,14 +240,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_fixed_dig_questions_in_order():
-    """Anya, 29.11.2026: after the sphere, three questions always go in order; the card only after the third."""
+def test_dig_first_question_fixed_then_free():
+    """Anya, 29.11.2026: after the sphere the first question is fixed, then Space digs for the real goal."""
     import onboarding_flow as ob
     for lang in ("ru", "en"):
         assert ob.fe_next_dig_question(fe.t(lang, "spheres"), lang) == fe.t(lang, "first_q")
         assert ob.fe_next_dig_question(fe.t(lang, "other_q"), lang) == fe.t(lang, "first_q")
-        assert ob.fe_next_dig_question(fe.t(lang, "first_q"), lang) == fe.t(lang, "dig_q2")
-        assert ob.fe_next_dig_question(fe.t(lang, "dig_q2"), lang) == fe.t(lang, "dig_q3")
-        assert ob.fe_next_dig_question(fe.t(lang, "dig_q3"), lang) == ""
-    assert fe.t("ru", "dig_q2") == "А когда получится, что станет по-другому для тебя?"
-    assert fe.t("ru", "dig_q3") == "А почему это важно именно тебе, именно сейчас?"
+        assert ob.fe_next_dig_question(fe.t(lang, "first_q"), lang) == ""
+    turns = [{"role": "assistant", "content": fe.t("ru", "spheres")}, {"role": "user", "content": "Здоровье"},
+             {"role": "assistant", "content": fe.t("ru", "first_q")}, {"role": "user", "content": "a"}]
+    assert ob.fe_dig_answers(turns) == 1
+    turns += [{"role": "assistant", "content": "q"}, {"role": "user", "content": "b"}]
+    assert ob.fe_dig_answers(turns) == 2
+    assert "weight" in ob.FE_DIG_SYSTEM and "{final_question}" in ob.FE_DIG_SYSTEM
+
+
+def test_dig_no_card_after_first_answer():
+    """The card the model sends after the first answer is held back: a question goes instead."""
+    import onboarding_flow as ob
+    st = {"fe": True, "step": ob.OB_VISION_DIALOG}
+    turns = [{"role": "assistant", "content": fe.t("ru", "first_q")}, {"role": "user", "content": "подтянутое тело"}]
+    card = {"message": "К 12-й неделе ты тренируешься.\nПодходит такая цель?", "ready_for_goal": True}
+    sent = []
+
+    class M:
+        async def reply_text(self, text, reply_markup=None):
+            sent.append(text)
+
+    async def dialog(*a, **k):
+        return dict(card)
+
+    ctx = type("C", (), {"bot": mock.AsyncMock()})()
+    with mock.patch.object(ob, "_claude_vision_dialog", dialog):
+        asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "first_q"), ["m"], "ru"))
+    assert sent == [fe.t("ru", "dig_what_if")]
+    assert st["step"] == ob.OB_VISION_DIALOG

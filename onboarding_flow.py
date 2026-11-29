@@ -4318,17 +4318,11 @@ async def handle_onboarding_turn(
 
         prev_reply = _last_assistant_reply(turns)
         same_streak = _assistant_same_question_streak(turns)
-        fe_card = False
         if st.get("fe"):
-            # Anya, 29.11.2026: the three questions always go in order, the card only after the third
-            nxt = fe_next_dig_question(prev_reply, lang)
-            if nxt:
-                turns.append({"role": "assistant", "content": nxt})
-                await msg.reply_text(nxt)
-                return
-            fe_card = prev_reply.strip() == fe.t(lang, "dig_q3")
+            await _fe_dig_turn(context, msg, cid, st, turns, prev_reply, model_names, lang)
+            return
         dig_hint = ""
-        if _looks_like_concrete_goal(raw) and not st.get("fe"):
+        if _looks_like_concrete_goal(raw):
             dig_hint = (
                 "She already named a concrete goal. If her words already show why it matters, "
                 "do not ask why: send the goal card. Ask one question only if a fact needed for "
@@ -4341,10 +4335,8 @@ async def handle_onboarding_turn(
                 )
             )
         vis_hint = dig_hint or _switch_approach_hint(lang)
-        if st.get("fe"):
-            vis_hint = FE_CARD_HINT if fe_card else f"{vis_hint}\n\n{FE_DIG_HINT}"
         async with typing_while(context.bot, cid):
-            if same_streak >= 2 or dig_hint or st.get("fe"):
+            if same_streak >= 2 or dig_hint:
                 result = await _claude_vision_dialog(
                     turns,
                     model_names,
@@ -4373,8 +4365,7 @@ async def handle_onboarding_turn(
             if _user_turn_count(turns) >= _DIG_USER_TURN_CAP:
                 result["ready_for_goal"] = True
 
-        if not st.get("fe"):  # first evening: the questions go as they are (29.11.2026)
-            reply = with_options_offer(reply, lang)
+        reply = with_options_offer(reply, lang)
         turns.append({"role": "assistant", "content": reply[:2000]})
 
         if result.get("ready_for_goal"):
@@ -4685,28 +4676,78 @@ async def handle_onboarding_turn(
 
 # ---------------------------------------------------------------- the new first evening (29.11.2026)
 
-FE_DIG_HINT = (
-    "First evening order (Anya, 29.11.2026). Ask one question at a time, from small to big, and skip any she "
-    "has already answered: 1) what she wants to change first in this area; 2) when it works out, what will be "
-    "different for her; 3) why it matters to her, right now (her own words). Do not suggest goals. "
-    "Send the card after her answer to the third question, or earlier if all three are already clear."
-)
-FE_CARD_HINT = (
-    "First evening (Anya, 29.11.2026): she has answered all three questions. Send the goal card now, built "
-    "from her own words (the real goal often sounds in the 2nd or 3rd answer). Set ready_for_goal=true."
-)
+# Anya, 29.11.2026: the point is the goal she really wants, not a set of questions. From the five books:
+# "what if" before "how" and a vision with feeling (12 Week Year), a strong "why" under the first goal
+# (Hardy), one desire (StoryBrand), the number is about actions, never the body (Clear, Goodhart);
+# the card is specific, measurable, positive, realistic and 12 weeks long (12 Week Year = SMART).
+FE_DIG_SYSTEM = """You are Space, a friend in Telegram. This is her first evening. Your job is to reach the 12-week goal she really wants, not the first thing she says. Reply in her language, plain text, no markdown, no coach-speak. Space is a woman: in Russian use feminine verb forms.
+
+Send the goal card only when all of this is clear from HER words:
+1) WHAT: a concrete result in this area (not just a topic like "a toned body" or "less stress").
+2) WHY: what will change for her or the people close to her, why it matters now, said with some feeling.
+3) It is her own goal, not a "should" or someone else's expectation.
+4) THE NUMBER: if the goal is not spiritual and not about inner resource or rest, she named how much she is ready to do (how many times a week, how many minutes, how much money). If she has not, ask for it in one simple question in her terms, right before the card ("Сколько раз в неделю реально готова тренироваться?").
+
+Ask one short, simple question at a time, only about what is still missing; never ask about what she already said. Everyday words, no abstractions. Good questions: "Представь, что через 12 недель это получилось. Что изменится для тебя?", "А почему это важно именно сейчас?", "Ради кого или чего тебе это?". The first goal she names often hides the real one: when her answer shows a deeper want, build on it. Do not ask "how" yet, do not suggest goals, give no advice, recipes or exercises. Never retell her words in nicer words or explain her to herself. Never say a goal is unrealistic.
+If she says she does not know, offer 2-3 concrete options built from what she already said. If she did not understand, say your wording was off and ask simpler. A side question: answer in one line and return.
+Never ask her weight, height, body measurements or how many kilos to lose; for a body goal the number is about actions (workouts, minutes, steps).
+
+The card: one complete sentence in second person that starts with "By week 12" in her language: a specific, measurable result with her number, in positive words, realistic for 12 weeks. It may end with what changes for her, in her words, briefly. For a spiritual or inner-resource goal: a regular practice (how often) with no pressure. No lists, no labels, no recap before it. Last line: {final_question} Set ready_for_goal=true only with the card. Use only facts and numbers from the dialog.
+At most 3 short sentences, except for the card.
+
+Return JSON: {"message": "...", "ready_for_goal": true/false}"""
+
+FE_MIN_ANSWERS = 2  # the card never comes right after the first answer
+FE_MAX_ANSWERS = 6  # after this many answers the card comes with what is there
+FE_TOO_EARLY = ("Too early for the card: the WHY in her own words (or her number) is still missing. "
+                "Ask the one simple question that is missing. ready_for_goal=false.")
+FE_CARD_NOW = "Enough questions. Send the goal card now from what she said. ready_for_goal=true."
 
 
 def fe_next_dig_question(prev_reply: str, lang: str) -> str:
-    """The fixed first-evening question after the one she just answered; empty when the card is next."""
-    order = {
-        fe.t(lang, "spheres"): "first_q",
-        fe.t(lang, "other_q"): "first_q",
-        fe.t(lang, "first_q"): "dig_q2",
-        fe.t(lang, "dig_q2"): "dig_q3",
-    }
-    key = order.get(str(prev_reply or "").strip())
-    return fe.t(lang, key) if key else ""
+    """After the spheres (or her own area) the first question is fixed; empty afterwards."""
+    prev = str(prev_reply or "").strip()
+    if prev in (fe.t(lang, "spheres"), fe.t(lang, "other_q")):
+        return fe.t(lang, "first_q")
+    return ""
+
+
+def fe_dig_answers(turns: list[dict]) -> int:
+    """Her answers since the first question about what to change."""
+    first_q = {fe.t("ru", "first_q"), fe.t("en", "first_q")}
+    start = 0
+    for i, turn in enumerate(turns):
+        if turn.get("role") == "assistant" and str(turn.get("content") or "").strip() in first_q:
+            start = i + 1
+    return sum(1 for turn in turns[start:] if turn.get("role") == "user")
+
+
+async def _fe_dig_turn(context, msg, cid: int, st: dict, turns: list[dict], prev_reply: str,
+                       model_names, lang: str) -> None:
+    nxt = fe_next_dig_question(prev_reply, lang)
+    if nxt:
+        turns.append({"role": "assistant", "content": nxt})
+        await msg.reply_text(nxt)
+        return
+    answers = fe_dig_answers(turns)
+    hint = FE_CARD_NOW if answers >= FE_MAX_ANSWERS else ""
+    async with typing_while(context.bot, cid):
+        result = await _claude_vision_dialog(turns, model_names, extra_user_hint=hint, lang=lang,
+                                             system_prompt=FE_DIG_SYSTEM)
+        if result.get("ready_for_goal") and answers < FE_MIN_ANSWERS:
+            result = await _claude_vision_dialog(turns, model_names, extra_user_hint=FE_TOO_EARLY, lang=lang,
+                                                 system_prompt=FE_DIG_SYSTEM)
+            if result.get("ready_for_goal"):
+                result = {"message": fe.t(lang, "dig_what_if"), "ready_for_goal": False}
+        reply = (result.get("message") or "").strip() or fe.t(lang, "dig_what_if")
+        if prev_reply and _questions_roughly_same(reply, prev_reply):
+            result = await _claude_vision_dialog(turns, model_names, extra_user_hint=_switch_approach_hint(lang),
+                                                 lang=lang, system_prompt=FE_DIG_SYSTEM)
+            reply = (result.get("message") or "").strip() or reply
+    turns.append({"role": "assistant", "content": reply[:2000]})
+    if result.get("ready_for_goal"):
+        start_goal_dialog_after_dig(st, turns)
+    await msg.reply_text(reply, reply_markup=card_keyboard(reply, lang))
 
 
 async def send_fe_spheres(reply, st: dict, lang: str) -> None:
