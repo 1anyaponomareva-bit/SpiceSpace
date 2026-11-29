@@ -268,13 +268,19 @@
     const label = document.getElementById('hero-stk-btn');
     if (label) label.textContent = en ? 'change' : 'сменить';
     const heading = document.getElementById('stk-heading');
-    if (heading) heading.textContent = en ? 'Pick your picture' : 'Выбери свою картинку';
+    if (heading) heading.textContent = en ? 'pick your picture' : 'выбери свою картинку';
+    const sub = document.getElementById('stk-sub');
+    if (sub) sub.textContent = en ? "you'll see it every morning" : 'её будешь видеть каждое утро';
+  }
+
+  function cloud() {
+    try { return tg?.isVersionAtLeast?.('6.9') ? tg.CloudStorage : null; } catch (_) { return null; }
   }
 
   function loadOwnSticker() {
     try { ownSticker = localStorage.getItem(STK_KEY) || null; } catch (_) {}
     try {
-      tg?.CloudStorage?.getItem(STK_KEY, (err, val) => {
+      cloud()?.getItem(STK_KEY, (err, val) => {
         if (!err && val) { ownSticker = val; paintSticker(); }
       });
     } catch (_) {}
@@ -283,7 +289,7 @@
   function saveOwnSticker(name) {
     ownSticker = name;
     try { localStorage.setItem(STK_KEY, name); } catch (_) {}
-    try { tg?.CloudStorage?.setItem(STK_KEY, name); } catch (_) {}
+    try { cloud()?.setItem(STK_KEY, name); } catch (_) {}
   }
 
   function openStickerSheet() {
@@ -364,7 +370,7 @@
     setText('.time-item:nth-child(3) .time-label', 'evening_time');
 
     const editTimesBtn = document.getElementById('edit-times-btn');
-    if (editTimesBtn) editTimesBtn.textContent = `✏️ ${t('change_btn')}`;
+    if (editTimesBtn) editTimesBtn.textContent = t('change_btn');
 
     const editNameBtn = document.getElementById('edit-name-btn');
     if (editNameBtn) editNameBtn.setAttribute('aria-label', t('edit_name'));
@@ -394,8 +400,8 @@
 
     const tabHome = document.querySelector('.tab-bar__btn[data-tab="home"]');
     const tabCal = document.querySelector('.tab-bar__btn[data-tab="calendar"]');
-    if (tabHome) tabHome.textContent = `🏠 ${t('tab_home')}`;
-    if (tabCal) tabCal.textContent = `📒 ${t('tab_progress')}`;
+    if (tabHome) tabHome.textContent = t('tab_home');
+    if (tabCal) tabCal.textContent = t('tab_progress');
 
     setText('#edit-name-heading', 'edit_name_title');
     const nameInput = document.getElementById('edit-name-input');
@@ -1109,7 +1115,74 @@
     return `<div class="pl-field"><p class="pl-label">${escapeHtml(t(key))}</p><p class="pl-value">${escapeHtml(value)}</p></div>`;
   }
 
+  // 30.11.2026 (Anya): the home screen of the approved mockup: «зачем», the week %, today's step with marks
+  let plannerAsked = false;
+
+  function renderHomeSub(prof) {
+    const el = document.getElementById('home-sub');
+    if (!el || !prof) return;
+    const en = (window.userLang || 'en') === 'en';
+    const day = Math.max(1, Number(prof.program_day) || programDayFromProfile(prof));
+    const streak = Number(prof.streak || 0);
+    let html = escapeHtml(en ? `day ${Math.min(day, 84)} of 84` : `день ${Math.min(day, 84)} из 84`);
+    if (streak > 1) {
+      html += ` · <i class="home-sub__dot">●</i> ${escapeHtml(en ? `${streak} days in a row` : `${streak} ${pluralizeDays(streak)} подряд`)}`;
+    }
+    el.innerHTML = html;
+  }
+
+  function homeWeek() {
+    if (!plannerData) return null;
+    const weeks = Array.isArray(plannerData.weeks) ? plannerData.weeks : [];
+    const cur = Number(plannerData.current_week || 1);
+    return weeks.find((w) => Number(w.n) === cur) || weeks[weeks.length - 1] || null;
+  }
+
+  function renderHomePlanner() {
+    const en = (window.userLang || 'en') === 'en';
+    const why = document.getElementById('month-why');
+    const whyText = String(plannerData?.why || '').trim();
+    if (why) {
+      why.hidden = !whyText;
+      why.textContent = whyText ? `${en ? 'why' : 'зачем'}: ${whyText}` : '';
+    }
+    const wk = homeWeek();
+    const note = document.getElementById('week-note');
+    if (note) {
+      const pctText = document.getElementById('week-pct')?.textContent || '0%';
+      const pct = wk && typeof wk.pct === 'number' ? `${wk.pct}%` : pctText;
+      if (wk && typeof wk.pct === 'number') {
+        const fill = document.getElementById('week-fill');
+        if (fill) fill.style.width = `${Math.max(0, Math.min(100, wk.pct))}%`;
+      }
+      note.textContent = en ? `done ${pct} · 85% is already great` : `сделано ${pct} · 85% - уже отлично`;
+    }
+    const host = document.getElementById('home-step');
+    const list = document.getElementById('task-list');
+    if (!host) return;
+    const day = wk && !wk.locked ? (wk.days || []).find((d) => d.today) : null;
+    if (!day || !String(day.task || '').trim()) {
+      host.hidden = true;
+      if (list) list.hidden = false;
+      return;
+    }
+    const marks = [['done', 'pl_done'], ['min', 'pl_min'], ['pause', 'pl_pause']];
+    const chips = day.can_mark
+      ? marks.map(([m, key]) =>
+        `<button type="button" class="pl-chip pl-chip--${m}${day.mark === m ? ' pl-chip--on' : ''}" data-pl-date="${escapeHtml(day.date)}" data-pl-mark="${m}" aria-pressed="${day.mark === m}">${escapeHtml(t(key))}</button>`
+      ).join('')
+      : '';
+    const hard = String(wk.step_min || '').trim();
+    host.innerHTML =
+      `<p class="home-step__task">${escapeHtml(day.task)}</p>` +
+      (hard ? `<p class="home-step__hard">${escapeHtml(en ? 'on a hard day' : 'в тяжёлый день')}: ${escapeHtml(hard)}</p>` : '') +
+      (chips ? `<div class="pl-chips">${chips}</div>` : '');
+    host.hidden = false;
+    if (list) list.hidden = true;
+  }
+
   function renderPlanner() {
+    renderHomePlanner();
     const host = document.getElementById('planner');
     if (!host || !plannerData) return;
     const weeks = Array.isArray(plannerData.weeks) ? plannerData.weeks : [];
@@ -1203,6 +1276,10 @@
   }
 
   function bindPlanner() {
+    document.getElementById('home-step')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-pl-mark]');
+      if (chip) markPlannerDay(chip.getAttribute('data-pl-date'), chip.getAttribute('data-pl-mark'));
+    });
     document.getElementById('planner')?.addEventListener('click', (e) => {
       const chip = e.target.closest('[data-pl-mark]');
       if (chip) {
@@ -1415,6 +1492,8 @@
       pct = Math.max(0, Math.min(100, pct));
     }
 
+    const hw = homeWeek();
+    if (hw && typeof hw.pct === 'number') pct = Math.max(0, Math.min(100, Math.round(hw.pct)));
     document.getElementById('week-badge').textContent = weekBadgeText(week);
     document.getElementById('week-goal').textContent = weeklyGoalText(prof);
     document.getElementById('week-pct').textContent = `${pct}%`;
@@ -1579,6 +1658,11 @@
     applyGreeting();
     renderHeader(user, profile);
     paintSticker();
+    renderHomeSub(profile);
+    if (!plannerData && !plannerAsked) {
+      plannerAsked = true;
+      loadPlanner();
+    }
     renderMonthGoal(profile);
     renderWeekCard(profile);
     renderTasks(profile, tasks);
@@ -1587,6 +1671,7 @@
     const dt = getDisplayTimes(profile);
     paintMainScreenTimes(dt.morning, dt.evening);
     document.getElementById('today-date').textContent = formatTodayTag();
+    renderHomePlanner();
   }
 
   function syncTimezone() {

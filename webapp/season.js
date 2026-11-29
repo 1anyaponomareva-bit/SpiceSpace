@@ -9,8 +9,7 @@
     var m = d.getMonth(); // 0 = January
     var day = d.getDate();
     // Anya, 29.11.2026: the red New Year look from 29 November
-    if (m === 11 || (m === 10 && day >= 29) || (m === 0 && day <= 14)) return 'winter';
-    if (m === 10) return 'autumn';
+    // 30.11.2026: the soft design of the approved mockup instead; ?season=winter still previews it
     return '';
   }
 

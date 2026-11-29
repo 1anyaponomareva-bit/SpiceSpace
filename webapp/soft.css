@@ -1,0 +1,158 @@
+/* The soft look of the approved mockup (Anya, 30.11.2026): warm grey, paper, a cherry accent,
+   Manrope + Cormorant italic, one sticker on the home screen. Loaded after styles.css. */
+:root {
+  --bg: #F4F2EF;
+  --panel: #E8E5E1;
+  --paper: #FBFAF8;
+  --ink: #3B3835;
+  --soft: #6E6964;
+  --mute: #A29C96;
+  --line: #D3CDC6;
+  --rose: #C9A3A6;
+  --cherry: #8C4450;
+  --dark: #3B3835;
+  --card: #FBFAF8;
+  --muted: #A29C96;
+  --text-soft: #6E6964;
+  --border: #E4DFD9;
+  --accent: #8C4450;
+  --accent-rgb: 140, 68, 80;
+  --badge-bg: transparent;
+  --badge-text: #6E6964;
+}
+
+body { font-family: 'Manrope', 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+
+/* ---- header ---- */
+#screen-home .header { position: relative; align-items: flex-start; min-height: 118px; padding-top: 8px; margin-bottom: 0; }
+#screen-home .header-left { position: relative; z-index: 2; }
+.greeting {
+  font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-weight: 500;
+  font-size: 18px; color: var(--soft); text-transform: lowercase;
+}
+.user-name { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; color: var(--ink); text-transform: none; }
+.home-sub { margin-top: 6px; font-size: 11.5px; color: var(--mute); }
+.home-sub__dot { font-style: normal; color: var(--cherry); font-size: 9px; }
+.hero-stk__img {
+  position: absolute; right: -10px; top: -6px; width: 138px; height: 138px; object-fit: contain; z-index: 1;
+  transform: rotate(8deg); filter: drop-shadow(0 8px 10px rgba(60, 50, 40, .16)); cursor: pointer;
+}
+.hero-stk__img:not([src]) { visibility: hidden; }
+
+/* ---- the goal: a sheet of paper with a clip ---- */
+#screen-home .month-card {
+  position: relative; background: var(--paper); border: 1px solid #E4DFD9; border-radius: 3px;
+  padding: 26px 20px 18px; margin-top: 10px; transform: rotate(-0.8deg);
+  box-shadow: 0 6px 14px rgba(60, 50, 40, .06);
+}
+.paper-clip { position: absolute; left: 30px; top: -22px; width: 18px; height: 48px; }
+.hero-stk__btn {
+  position: absolute; right: -6px; top: -14px; z-index: 3; transform: rotate(0.8deg);
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 16px; padding: 5px 12px; cursor: pointer;
+}
+#screen-home .card-label {
+  font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mute);
+  display: block; margin: 0;
+}
+#screen-home .label-icon { display: none; }
+#screen-home .month-card__text { color: var(--ink); font-size: 15.5px; font-weight: 700; line-height: 1.4; margin-top: 8px; }
+.month-card__stars { display: none; }
+.month-why {
+  margin-top: 10px; font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-weight: 500;
+  font-size: 16px; color: var(--soft); line-height: 1.3;
+}
+
+/* ---- panels ---- */
+#screen-home .week-card,
+#screen-home .streak-card,
+#screen-home .times-card { background: var(--panel); border-radius: 26px; box-shadow: none; border: none; padding: 20px; }
+#screen-home .today-card { background: var(--paper); border: 1px solid #E4DFD9; border-radius: 26px; box-shadow: none; padding: 20px; }
+#screen-home .badge {
+  background: transparent; color: var(--soft); border: 1px solid var(--line); border-radius: 30px;
+  padding: 4px 11px; font-size: 12px; font-weight: 500;
+}
+#screen-home .week-card__text { font-size: 15px; color: var(--ink); line-height: 1.4; margin-top: 10px; }
+#screen-home .week-card__progress { margin-top: 12px; }
+#screen-home .progress-bar { height: 7px; background: #D8D3CD; border-radius: 7px; }
+#screen-home .progress-fill { background: var(--cherry); border-radius: 7px; box-shadow: none; }
+#screen-home .progress-pct { display: none; }
+.week-note { margin-top: 8px; font-size: 12px; color: var(--mute); }
+
+/* ---- today's step ---- */
+.home-step__task { font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.4; margin-top: 10px; }
+.home-step__hard { font-size: 12px; color: var(--mute); margin-top: 6px; line-height: 1.35; }
+.home-step .pl-chips { margin-top: 12px; }
+.pl-chip { background: var(--paper); border-color: var(--line); color: var(--soft); font-weight: 500; }
+.pl-chip--done.pl-chip--on,
+.pl-chip--min.pl-chip--on,
+.pl-chip--pause.pl-chip--on { background: var(--cherry); border-color: var(--cherry); color: #fff; }
+#screen-home .task-empty { color: var(--mute); }
+
+/* ---- my week: 7 circles ---- */
+#screen-home .streak-count { display: none; }
+#screen-home .streak-circles { justify-content: flex-start; gap: 8px; margin-top: 12px; }
+#screen-home .streak-day-wrap { flex: 0 0 auto; }
+#screen-home .streak-day,
+#screen-home .streak-day.active,
+#screen-home .streak-day.empty,
+#screen-home .streak-day.missed {
+  width: 38px; height: 38px; background: var(--paper); border: 1.5px solid var(--rose);
+  box-shadow: none; animation: none;
+}
+#screen-home .streak-logo-icon { display: none; }
+#screen-home .streak-day.active.done { background: var(--cherry); border-color: var(--cherry); }
+#screen-home .streak-day.active.partial {
+  background: linear-gradient(90deg, var(--cherry) 50%, var(--paper) 50%); border-color: var(--cherry);
+}
+#screen-home .streak-day.active.is-today { border-color: var(--cherry); }
+#screen-home .streak-day.active.missed-day { border-color: var(--line); }
+
+/* ---- times ---- */
+#screen-home .time-item { text-align: left; }
+#screen-home .time-label { font-size: 12px; color: var(--mute); text-transform: lowercase; letter-spacing: 0; font-weight: 500; }
+#screen-home .time-value { font-size: 24px; font-weight: 800; color: var(--ink); }
+#screen-home .time-divider { display: none; }
+#screen-home .time-edit-btn {
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 16px;
+  font-size: 13px; font-weight: 700; padding: 9px 14px; box-shadow: none;
+}
+
+/* ---- tabs ---- */
+.tab-bar { background: rgba(244, 242, 239, .96); border-top: 1px solid #E4DFD9; }
+.tab-bar__btn { text-transform: lowercase; font-weight: 700; font-size: 14px; color: var(--soft); border-radius: 16px; }
+.tab-bar__btn--active { background: var(--paper); color: var(--ink); border: 1px solid #E4DFD9; box-shadow: none; }
+
+/* ---- settings under the cards ---- */
+.settings-btn { background: var(--paper); border-color: #E4DFD9; color: var(--ink); }
+
+/* ---- picture picker ---- */
+.stk-sheet { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
+.stk-sheet[hidden] { display: none; }
+.stk-sheet__backdrop { position: absolute; inset: 0; background: rgba(40, 34, 30, .28); }
+.stk-sheet__card {
+  position: relative; width: 100%; max-width: 520px; max-height: 80vh; overflow-y: auto; background: #fff;
+  border-radius: 28px 28px 0 0; padding: 22px 18px calc(22px + var(--safe-bottom, 0px));
+}
+.stk-sheet__heading { font-size: 18px; font-weight: 800; color: var(--ink); margin: 0; text-transform: lowercase; }
+.stk-sheet__sub { font-size: 12.5px; color: var(--mute); margin: 3px 0 14px; }
+.stk-sheet__grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+.stk-opt {
+  aspect-ratio: 1; background: #F4F2EF; border: 2px solid transparent; border-radius: 16px; padding: 7px;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.stk-opt img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.stk-opt.is-on { border-color: var(--cherry); background: #fff; }
+
+#screen-home .level-badge { display: none !important; }
+#screen-home .streak-circles { gap: 6px; flex-wrap: nowrap; }
+#screen-home .streak-day-wrap { flex: 1 1 0; max-width: 40px; }
+#screen-home .streak-day,
+#screen-home .streak-day.active,
+#screen-home .streak-day.empty,
+#screen-home .streak-day.missed { width: 100%; height: auto; aspect-ratio: 1; }
+#screen-home .task-list[hidden],
+#screen-home .home-step[hidden] { display: none !important; }
+#screen-home .pl-chip { border: 1px solid var(--line); padding: 5px 12px; font-size: 12.5px; }
+#screen-home .pl-chip.pl-chip--on { background: var(--cherry); border-color: var(--cherry); color: #fff; }
+#screen-home .badge { text-transform: lowercase; }

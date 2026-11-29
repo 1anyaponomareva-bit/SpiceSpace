@@ -15,10 +15,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700;900&family=Geologica:wght@300;400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=Marck+Script&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="./styles.css?v=20261130stk" />
-  <link rel="stylesheet" href="./season.css?v=20261129w1" />
+  <link rel="stylesheet" href="./styles.css?v=20261130soft" />
+  <link rel="stylesheet" href="./season.css?v=20261130soft" />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;400;500;600;700;800&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./soft.css?v=20261130soft" />
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="./season.js?v=20261129w1"></script>
+  <script src="./season.js?v=20261130soft"></script>
 </head>
 <body>
 
@@ -54,26 +56,23 @@
   <main class="screen-inner" id="main">
     <header class="header">
       <div class="header-left">
-        <p class="greeting" id="greeting">Добрый день,</p>
+        <p class="greeting" id="greeting">Доброе утро,</p>
         <div class="user-name-row">
           <span class="user-name" id="user-name">—</span>
           <button type="button" class="edit-name-btn" id="edit-name-btn" hidden aria-label="Изменить имя">✏️</button>
         </div>
-        <p id="level-badge" class="level-badge" aria-label="Уровень"></p>
+        <p class="home-sub" id="home-sub"></p>
+        <p id="level-badge" class="level-badge" aria-label="Уровень" hidden></p>
       </div>
-      <div class="hero-stk" id="hero-stk">
-        <img class="hero-stk__img" id="hero-stk-img" alt="" />
-        <button type="button" class="hero-stk__btn" id="hero-stk-btn">сменить</button>
-      </div>
+      <img class="hero-stk__img" id="hero-stk-img" alt="" />
     </header>
 
     <section class="month-card">
-      <p class="card-label card-label--light">
-        <svg class="label-icon" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9"/></svg>
-        Цель 12 недель
-      </p>
+      <svg class="paper-clip" viewBox="0 0 30 80" aria-hidden="true"><path d="M10 60 V14 a6 6 0 0 1 12 0 V58 a9 9 0 0 1 -18 0 V20" fill="none" stroke="#9D9A96" stroke-width="2.6" stroke-linecap="round"/></svg>
+      <button type="button" class="hero-stk__btn" id="hero-stk-btn">сменить</button>
+      <p class="card-label card-label--light">Моя цель на 12 недель</p>
       <p class="month-card__text" id="month-goal">—</p>
-      <div class="month-card__stars" aria-hidden="true">★ ★ ★</div>
+      <p class="month-why" id="month-why" hidden></p>
     </section>
 
     <section class="week-card">
@@ -88,22 +87,21 @@
         </div>
         <span class="progress-pct" id="week-pct">0%</span>
       </div>
+      <p class="week-note" id="week-note"></p>
     </section>
 
     <section class="today-card">
       <div class="today-card__head">
-        <p class="card-label">
-          <svg class="label-icon label-icon--dark" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9"/></svg>
-          Задачи на сегодня
-        </p>
+        <p class="card-label">Шаг на сегодня</p>
         <span class="badge badge--muted" id="today-date">—</span>
       </div>
+      <div class="home-step" id="home-step" hidden></div>
       <div class="task-list" id="task-list"></div>
     </section>
 
     <section class="streak-card">
       <div class="streak-card__head">
-        <p class="card-label">Серия дней</p>
+        <p class="card-label">Моя неделя</p>
         <span class="streak-count" id="streak-count">0 дней</span>
       </div>
       <div class="streak-dots streak-circles" id="streak-dots"></div>
@@ -112,14 +110,12 @@
     <section class="times-card">
       <div class="times-row">
         <div class="time-item">
-          <div class="time-icon">🌅</div>
-          <div class="time-label">Утро</div>
+                    <div class="time-label">Утро</div>
           <div class="time-value time-value--morning" id="morning-time-val">09:00</div>
         </div>
         <div class="time-divider"></div>
         <div class="time-item">
-          <div class="time-icon">🌙</div>
-          <div class="time-label">Вечер</div>
+                    <div class="time-label">Вечер</div>
           <div class="time-value time-value--evening" id="evening-time-val">21:00</div>
         </div>
         <button type="button" class="time-edit-btn" id="edit-times-btn" hidden>✏️ Изменить</button>
@@ -217,7 +213,8 @@
   <div class="stk-sheet" id="stk-sheet" hidden>
     <div class="stk-sheet__backdrop" id="stk-backdrop"></div>
     <div class="stk-sheet__card" role="dialog" aria-modal="true" aria-labelledby="stk-heading">
-      <p class="stk-sheet__heading" id="stk-heading">Выбери свою картинку</p>
+      <p class="stk-sheet__heading" id="stk-heading">выбери свою картинку</p>
+      <p class="stk-sheet__sub" id="stk-sub">её будешь видеть каждое утро</p>
       <div class="stk-sheet__grid" id="stk-grid"></div>
     </div>
   </div>
@@ -237,7 +234,7 @@
 
 </div>
 
-<script defer src="./i18n.js?v=20261130stk"></script>
-<script defer src="./app.js?v=20261130stk"></script>
+<script defer src="./i18n.js?v=20261130soft"></script>
+<script defer src="./app.js?v=20261130soft"></script>
 </body>
 </html>
