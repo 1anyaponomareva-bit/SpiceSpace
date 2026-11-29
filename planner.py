@@ -138,6 +138,10 @@ def build(
                 "can_mark": mark_allowed(start, today, d),
             })
         week["days"] = rows
+        past = [r for r in rows if not r["future"]]
+        if past:  # 12 Week Year: the week in percent of the plan, 85% is already great
+            got = sum(1.0 if r["mark"] == "done" else 0.5 if r["mark"] == "min" else 0.0 for r in past)
+            week["pct"] = int(round(100 * got / len(past)))
         res = _result_for(ws, week_summaries)
         if res:
             week["result"] = res

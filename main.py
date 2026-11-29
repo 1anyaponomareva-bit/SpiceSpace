@@ -8005,9 +8005,19 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             if gift_sent:
                 await asyncio.sleep(FE_OFFER_AFTER_GIFT_S)  # time to open the planner first
             try:
+                pflags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+                try:
+                    why = str((json.loads(str(pflags.get("planner") or "{}")) or {}).get("why") or "")
+                except (ValueError, AttributeError):
+                    why = ""
+                try:  # Cialdini: a reason for the price, an honest comparison
+                    cheaper = float(lava_pay.plan_rub("3m")) < 3 * float(lava_pay.plan_rub("1m"))
+                except (TypeError, ValueError):
+                    cheaper = False
                 await context.bot.send_message(
                     chat_id=cid,
-                    text=fe.offer_text(min_done, lang),
+                    text=fe.offer_text(min_done, lang, goal=str(prof.get("main_goal") or ""), why=why,
+                                       cheaper=cheaper and "3m" in plans and "1m" in plans),
                     reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
                 )
                 _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)

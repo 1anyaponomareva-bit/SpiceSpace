@@ -66,19 +66,17 @@ class Steps(unittest.TestCase):
         text, _ = self.tap("frq:weekdays")
         self.assertEqual(text, "Обычно: записывать траты - 15 минут.\n"
                                "В тяжёлый день: записать одну трату - 2 минуты, и это тоже засчитывается.")
-        text, _ = self.tap("ver:y")
-        self.assertIn("самую тяжёлую неделю", text)
-        text, data = self.tap("scl:n")
+        # 29.11.2026 (books): «the hardest week» and «what knocks you off» are one question;
+        # «I take on too much» makes the step smaller; «what to get ready» is a tip, not a question
+        text, data = self.tap("ver:y")
+        self.assertEqual(text, fe.t("ru", "derail_hard"))
+        self.assertIn("fe:drs:too_much", data)
+        text, _ = self.tap("drs:too_much")
         self.assertIn("10 минут", text)
-        self.assertEqual(data, ["fe:scl:y", "fe:scl:n"])
-        text, data = self.tap("scl:y")
-        self.assertEqual(text, fe.t("ru", "derail_ask"))  # she did not say what derails her
-        text, _ = self.tap("drs:tired")
         self.assertIn("делаешь минимум: записать одну трату", text)
         text, data = self.tap("drl:y")
-        self.assertEqual(data, ["fe:prp:0", "fe:prp:own", "fe:prp:none"])
-        text, _ = self.tap("prp:0")
         self.assertIn("записать одну трату", text)
+        self.assertEqual(data, ["fe:min:now", "fe:min:later"])
         self.tap("min:now")
         self.tap("min:did")
         # 29.11.2026: no time question after the minimum, the evening ends
@@ -86,7 +84,7 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.st["step"], ob.OB_MORNING_TIME)
         self.assertTrue(self.st["fe_finish"])
         data = self.st["fe_data"]
-        self.assertEqual((data["minutes"], data["when_code"], data["derail"]), (10, "lunch", "Устаю к вечеру"))
+        self.assertEqual((data["minutes"], data["when_code"], data["derail"]), (10, "lunch", "Беру слишком много сразу"))
         self.assertTrue(data["min_done"])
         self.assertEqual(self.st["weekly_goal"], "записывать траты, 10 мин, по будням")
         self.assertEqual(fe.step_hm(data, "08:00", "21:00"), "13:00")
@@ -356,3 +354,14 @@ def test_no_time_question_tonight():
     rows = fe.times_keyboard("ru").inline_keyboard
     assert rows[0][0].callback_data == "fe:tm:8-20" and rows[-1][0].callback_data == "fe:tm:other"
     assert "{mt}" not in fe.T["ru"]["next"]
+
+
+def test_offer_by_the_books():
+    """29.11.2026: her own goal and why, no «everyone quits» as a norm, cancel any time, the price reason."""
+    text = fe.offer_text(True, "ru", goal="К 12-й неделе ты бегаешь.\n\nПодходит такая цель?", why="хочу силы",
+                         cheaper=True)
+    assert "🎯 К 12-й неделе ты бегаешь." in text and "Зачем: хочу силы" in text
+    assert "Подходит такая цель" not in text and "Обычно всё заканчивается" not in text
+    assert "Отменить можно в любой момент" in text and "дешевле, чем 3 раза по месяцу" in text
+    assert "85%" in fe.T["ru"]["next"] and "1 до 10" not in fe.T["ru"]["next"]
+    assert "близкому человеку" in fe.t("ru", "gift_pdf")

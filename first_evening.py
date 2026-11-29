@@ -111,6 +111,9 @@ T = {
             "В тяжёлый день: {step_min} - 2 минуты, и это тоже засчитывается."
         ),
         "scale": "Представь самую тяжёлую неделю: завал, болеешь, всё валится из рук. Такой шаг потянешь?",
+        "derail_hard": "Представь самую тяжёлую неделю. Что скорее всего собьёт тебя с плана?",
+        "prep_line": "\n\nИ чтобы завтра было проще начать: {prep}.",
+        "smaller_done": "Сделала меньше 🤍",
         "versions_plan": (
             "Твой план на неделю:\n{plan}\n\n"
             "В тяжёлый день: {step_min} - 2 минуты, и это тоже засчитывается."
@@ -146,29 +149,34 @@ T = {
             "Я пишу первой каждый день и напоминаю про твой шаг. Не контролирую каждый шаг и не ругаю. "
             "Если пропустишь, приду с минимумом, чтобы не было второго пропуска подряд. "
             "Нам главное двигаться в сторону намеченной цели!\n\n"
-            "Через 7 дней, {weekday}, разберём твою неделю: что было хорошего, как оценишь её от 1 до 10 "
-            "и что сделать, чтобы стало лучше и продуктивней. Как тебе такой план?"
+            "Через 7 дней, {weekday}, разберём твою неделю: что было хорошего, сколько процентов плана "
+            "получилось (85% - это уже отлично) и что сделать, чтобы стало ещё лучше. Как тебе такой план?"
         ),
         "fly": "Взлетаем 🚀",
         "times_after_pay": "Теперь я пишу тебе два раза в день 🤍 Когда удобно? Утром дам шаг на день, вечером спрошу, как прошло.",
         "times_saved": "Записала: утром в {mt}, вечером в {et} 🤍",
         "times_other": "Время можно поставить любое в приложении: на главной кнопка «Изменить» 👇",
         "offer": (
-            "{first}\n\n"
-            "Но ты и сама знаешь: придумать план легко, сложно делать его каждый день. Когда устала, "
-            "когда навалились дела, когда хочется «начать с понедельника». Обычно всё заканчивается на 3-4 дне, "
-            "и снова кажется, что дело в тебе. А дело не в тебе: одной держать себя в руках правда трудно.\n\n"
+            "{first}{mine}\n\n"
+            "Но ты и сама знаешь, как бывает: придумать план легко, сложно делать его каждый день. "
+            "На 3-4 день устала, навалились дела, захотелось «начать с понедельника», и снова кажется, "
+            "что дело в тебе. А дело не в тебе: одной держать себя в руках правда трудно.\n\n"
             "Для этого я и здесь. Каждый день пишу первой и напоминаю про шаг, в тяжёлый день даю минимум, "
             "раз в неделю разбираем, что получилось. Без контроля и без ругани.\n\n"
-            "Давай пройдём все 12 недель вместе, до самой цели. 3 месяца - это ровно весь путь, "
-            "и если решишь сегодня, дарю ещё 2 недели: на итоги и план следующего цикла."
+            "Давай пройдём все 12 недель вместе, до самой цели. 3 месяца - это ровно весь путь{cheaper}, "
+            "и если решишь сегодня, дарю ещё 2 недели: на итоги и план следующего цикла. "
+            "Отменить можно в любой момент."
         ),
         "offer_first_done": "План у тебя есть, и первый шаг уже сделан 🤍",
+        "offer_mine": "\n\n🎯 {goal}\n🤍 Зачем: {why}",
+        "offer_mine_goal": "\n\n🎯 {goal}",
+        "offer_cheaper": " и выходит дешевле, чем 3 раза по месяцу",
         "offer_first_tomorrow": "План у тебя есть, и завтра первый шаг 🤍",
         "gift_pdf": (
             "А теперь подарок 🎁\n\n"
             "Я заполнила для тебя планер на все 12 недель: твоя цель, твоё «зачем» и план первой "
-            "недели уже там. Его можно распечатать и повесить на видное место или заполнять прямо в телефоне."
+            "недели уже там. Его можно распечатать и повесить на видное место или заполнять прямо в телефоне.\n\n"
+            "И если хочешь, покажи его одному близкому человеку: когда кто-то знает про твою цель, держаться легче."
         ),
         "buy_3m": "3 месяца · {price} + 2 недели в подарок",
         "buy_1m": "Месяц · {price}",
@@ -233,6 +241,9 @@ T = {
             "On a hard day: {step_min} - 2 minutes, and that counts too."
         ),
         "scale": "Picture your hardest week: swamped, sick, everything falling apart. Could you still do this step?",
+        "derail_hard": "Picture your hardest week. What would most likely knock you off the plan?",
+        "prep_line": "\n\nAnd to make starting tomorrow easier: {prep}.",
+        "smaller_done": "Made it smaller 🤍",
         "versions_plan": (
             "Your plan for the week:\n{plan}\n\n"
             "On a hard day: {step_min} - 2 minutes, and it counts too."
@@ -266,7 +277,7 @@ T = {
             "I write to you first every day and remind you of your step. I don't police every step and I don't scold. "
             "If you miss a day, I'll come with the minimum so there's no second miss in a row. "
             "What matters is that we keep moving toward your goal!\n\n"
-            "In 7 days, {weekday}, we'll review your week: what was good, how you'd rate it from 1 to 10, "
+            "In 7 days, {weekday}, we'll review your week: what was good, what share of the plan you did (85% is already great), "
             "and what would make it better. How does that sound?"
         ),
         "fly": "Let's fly 🚀",
@@ -666,7 +677,7 @@ async def _ask_derail(bot, cid, st, lang):
                     _yes_fix(lang, "drl"))
         return
     st["fe_step"] = "derail_ask"
-    await _send(st, bot, cid, t(lang, "derail_ask"), _options_kb(DERAIL, "drs", lang))
+    await _send(st, bot, cid, t(lang, "derail_hard"), _options_kb(DERAIL, "drs", lang))
 
 
 async def _ask_prep(bot, cid, st, lang):
@@ -680,7 +691,14 @@ async def _ask_prep(bot, cid, st, lang):
 
 async def _ask_min_today(bot, cid, st, lang):
     st["fe_step"] = "min_today"
-    await _send(st, bot, cid, t(lang, "min_today", step_min=_data(st)["step_min"]),
+    data = _data(st)
+    prep = (data.get("prep") or [""])[0]
+    if prep and not data.get("prep_pick"):
+        data["prep_pick"] = prep
+    text = str(t(lang, "min_today", step_min=data["step_min"]))
+    if prep:  # 29.11.2026: a tip, not one more question
+        text = str(t(lang, "prep_line", prep=prep)).strip() + "\n\n" + text
+    await _send(st, bot, cid, text,
                 _kb([[(t(lang, "now"), "min:now"), (t(lang, "tomorrow"), "min:later")]]))
 
 
@@ -743,7 +761,7 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
         await _make_versions(bot, cid, st, lang, model_names)
     elif kind == "ver" and step == "versions":
         if val == "y":
-            await _ask_scale(bot, cid, st, lang)
+            await _ask_derail(bot, cid, st, lang)
         else:
             st["fe_step"] = "versions_fix"
             await _send(st, bot, cid, t(lang, "fix_ask"))
@@ -754,7 +772,7 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
             await _show_smaller(bot, cid, st, lang)
     elif kind == "drl" and step == "derail_confirm":
         if val == "y":
-            await _ask_prep(bot, cid, st, lang)
+            await _ask_min_today(bot, cid, st, lang)
         else:
             st["fe_step"] = "derail_own"
             await _send(st, bot, cid, t(lang, "derail_own"))
@@ -765,7 +783,10 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
             return
         data["derail"] = _label(DERAIL, val, lang)
         st["fe_step"] = "derail_confirm"
-        await _send(st, bot, cid, t(lang, "derail_deal", step_min=data["step_min"]), _yes_fix(lang, "drl"))
+        lead = ""
+        if val == "too_much" and smaller(data):  # «Беру слишком много сразу»: make it smaller right away
+            lead = f"{t(lang, 'smaller_done')}\n{versions_text(data, lang)}\n\n"
+        await _send(st, bot, cid, lead + t(lang, "derail_deal", step_min=data["step_min"]), _yes_fix(lang, "drl"))
     elif kind == "prp" and step == "prep":
         if val == "own":
             st["fe_step"] = "prep_own"
@@ -922,9 +943,17 @@ def fly_keyboard(lang: str) -> InlineKeyboardMarkup:
     return _kb([[(t(lang, "fly"), "fly")]])
 
 
-def offer_text(min_done: bool, lang: str) -> str:
+def offer_text(min_done: bool, lang: str, goal: str = "", why: str = "", cheaper: bool = False) -> str:
+    """StoryBrand: her own goal and why back to her, the problem, Space as the guide, the plan, the call."""
     first = t(lang, "offer_first_done" if min_done else "offer_first_tomorrow")
-    return str(t(lang, "offer", first=first))
+    goal = re.sub(r"\s*(Подходит такая цель\?|Does this goal [^?]*\?)\s*$", "", _clean(goal, 400))
+    why = _clean(why, 200)
+    mine = ""
+    if goal and _ru(lang):
+        mine = t(lang, "offer_mine", goal=goal, why=why) if why else t(lang, "offer_mine_goal", goal=goal)
+    extra = t(lang, "offer_cheaper") if cheaper and _ru(lang) else ""
+    text = str(t(lang, "offer", first=first, mine=mine, cheaper=extra))
+    return text
 
 
 def offer_keyboard(lang: str, prices: dict, plans: list[str], *, bonus: bool, think: bool = True,

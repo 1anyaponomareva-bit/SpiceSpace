@@ -1068,6 +1068,7 @@
     html += `<p class="pl-label pl-label--days">${escapeHtml(t('pl_days'))}</p><div class="pl-days">${rows}</div>`;
     const res = wk.result || {};
     html += `<div class="pl-result"><h3 class="pl-result__title">${escapeHtml(t('pl_result'))}</h3>`;
+    if (typeof wk.pct === 'number') html += plField('pl_pct', `${wk.pct}%`);
     if (res.good || res.hard) {
       html += plField('pl_good', res.good) + plField('pl_hard', res.hard);
     } else {
