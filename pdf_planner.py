@@ -1,7 +1,8 @@
 """The «12 недель» PDF planner filled for her (Anya, 29.11.2026): a gift after «Взлетаем 🚀».
 
-Template: assets/planner-12-ru.pdf (made from «полезняшка/планер-12-недель.html», fillable in a phone).
-Her goal, «why», the week-1 plan and her dream are printed on the pages; the rest stays fillable.
+Template: assets/planner-12-ru.pdf, the red-cover planner (source «полезняшка/build-красный.py»), fillable
+in a phone. Her goal, «why», when and the week-1 plan are printed on the pages; the rest stays fillable.
+Fields are found by the labels on the page, so a rebuilt template keeps working.
 The cjk font built into PyMuPDF has Cyrillic, so no font file is needed. Russian only for now.
 """
 from __future__ import annotations
@@ -16,27 +17,24 @@ TEMPLATE = Path(__file__).parent / "assets" / "planner-12-ru.pdf"
 FILENAME = "Мой планер 12 недель.pdf"
 INK = (0.17, 0.14, 0.13)
 
-# page index -> {field name: (data key, extra area above, extra area below)}; the red-cover planner
-# (10-11.11.2026): page 3 «Моя цель на 12 недель», page 4 «Неделя 1»
-FIELDS = {
-    2: {"f10": ("deal", 0, 0), "f11": ("goal", 16, 26), "f13": ("why", 0, 0), "f14": ("when", 0, 0),
-        "f231": ("week", 0, 0)},
-    3: {"f15": ("goal_short", 0, 0), "f16": ("week", 0, 0)},
+# page title -> [(label above the field, data key, extra area above, extra area below, also covers next line)]
+SPOTS = {
+    "Моя цель на 12 недель": [
+        ("Моё дело на 12 недель", "deal", 0, 0, False),
+        ("Через 12 недель я хочу", "goal", 16, 26, True),
+        ("Зачем мне это", "why", 0, 0, False),
+        ("Мои 15 минут", "when", 0, 0, False),
+        ("Неделя 1", "week", 0, 0, False),  # the row of the week-goals table
+    ],
+    "Неделя 1": [
+        ("Моя цель на 12 недель", "goal_short", 0, 0, False),
+        ("Цель этой недели", "week", 0, 0, False),
+    ],
 }
-COVERED = {2: {"f12"}}  # the second goal line: the goal text runs over it
 
 
 def _clean(v: object, limit: int = 400) -> str:
     return " ".join(str(v or "").split()).strip()[:limit]
-
-
-def _split_two(text: str, chars: int = 95) -> tuple[str, str]:
-    """Her dream over the two lines of «Я просыпаюсь утром и…»."""
-    if len(text) <= chars:
-        return text, ""
-    cut = text.rfind(" ", 0, chars)
-    cut = cut if cut > 20 else chars
-    return text[:cut], text[cut:].strip()[: chars + 20]
 
 
 def values(fields: dict, goal: str, weekly_goal: str) -> dict:
@@ -45,7 +43,6 @@ def values(fields: dict, goal: str, weekly_goal: str) -> dict:
     goal = re.sub(r"(Подходит такая цель\?|Does this goal [^?]*\?)\s*$", "", str(goal or "").strip())
     goal = _clean(goal, 500)
     deal = _clean(fields.get("step"), 120).split(";")[0].split(",")[0]
-    dream1, dream2 = _split_two(_clean(fields.get("dream"), 220))
     return {
         "deal": deal,
         "goal": goal,
@@ -53,9 +50,15 @@ def values(fields: dict, goal: str, weekly_goal: str) -> dict:
         "why": _clean(fields.get("why"), 120),
         "when": _clean(fields.get("when"), 100),
         "week": _clean(weekly_goal or fields.get("step"), 160),
-        "dream": dream1,
-        "dream2": dream2,
     }
+
+
+def _title(page) -> str:
+    for block in page.get_text("blocks"):
+        line = str(block[4]).strip().split("\n")[0].strip()
+        if line:
+            return line
+    return ""
 
 
 def _put(page, rect, text: str, area_above: float, area_below: float = 0) -> None:
@@ -67,10 +70,40 @@ def _put(page, rect, text: str, area_above: float, area_below: float = 0) -> Non
         bg = tuple(c / 255 for c in pix.pixel(0, 0)[:3])
         page.draw_rect(box, color=None, fill=bg, overlay=True)
     for size in (11, 10, 9, 8, 7, 6):
-        rc = page.insert_textbox(box, text, fontname="cjk", fontsize=size, color=INK, align=0)
-        if rc >= 0:
+        if page.insert_textbox(box, text, fontname="cjk", fontsize=size, color=INK, align=0) >= 0:
             return
     log.warning("pdf planner: text did not fit (%s chars)", len(text))
+
+
+def _fill_page(page, spots, vals) -> None:
+    import pymupdf
+
+    page.insert_font(fontname="cjk", fontbuffer=pymupdf.Font("cjk").buffer)
+    # plain copies: a widget object goes stale once another one is deleted
+    texts = sorted(((w.field_name, pymupdf.Rect(w.rect)) for w in page.widgets() if w.field_type_string == "Text"),
+                   key=lambda x: x[1].y0)
+    used: set[str] = set()
+    for label, key, above, below, covers_next in spots:
+        text = vals.get(key) or ""
+        hits = page.search_for(label)
+        if not text or not hits:
+            continue
+        lab = hits[0]
+        if label.startswith("Неделя "):  # a table row: the field on the same line
+            cands = [x for x in texts if abs(x[1].y0 - lab.y0) < 10 and x[0] not in used]
+        else:
+            cands = [x for x in texts if x[1].y0 > lab.y1 - 2 and x[0] not in used]
+        if not cands:
+            continue
+        chosen = [cands[0]] + ([cands[1]] if covers_next and len(cands) > 1 else [])
+        names = {name for name, _ in chosen}
+        used |= names
+        for name in names:  # printed now; the other lines stay fillable
+            for w in page.widgets():
+                if w.field_name == name:
+                    page.delete_widget(w)
+                    break
+        _put(page, chosen[0][1], text, above, below)
 
 
 def build(fields: dict, goal: str, weekly_goal: str) -> bytes | None:
@@ -86,22 +119,10 @@ def build(fields: dict, goal: str, weekly_goal: str) -> bytes | None:
     vals = values(fields or {}, goal, weekly_goal)
     try:
         doc = pymupdf.open(TEMPLATE)
-        for index, spots in FIELDS.items():
-            page = doc[index]
-            page.insert_font(fontname="cjk", fontbuffer=pymupdf.Font("cjk").buffer)
-            for widget in list(page.widgets()):
-                if widget.field_name in COVERED.get(index, ()):
-                    page.delete_widget(widget)
-                    continue
-                spot = spots.get(widget.field_name)
-                if not spot:
-                    continue
-                text = vals.get(spot[0]) or ""
-                if not text:
-                    continue
-                rect = pymupdf.Rect(widget.rect)
-                page.delete_widget(widget)  # printed now; the other lines stay fillable
-                _put(page, rect, text, spot[1], spot[2])
+        for page in doc:
+            spots = SPOTS.get(_title(page))
+            if spots:
+                _fill_page(page, spots, vals)
         try:
             doc.subset_fonts()  # only the letters used: the built-in font is large
         except Exception as e:

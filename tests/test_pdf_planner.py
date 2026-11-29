@@ -17,17 +17,27 @@ def test_values_drop_the_card_question():
     assert v["week"] == "заниматься дома; массаж"
 
 
+def _page(doc, title):
+    return next(p for p in doc if pdf_planner._title(p) == title)
+
+
 def test_build_prints_her_words_and_keeps_the_rest_fillable():
     data = pdf_planner.build(FIELDS, GOAL, "заниматься дома; массаж")
     assert data
     doc = pymupdf.open(stream=data)
-    goal_page = doc[2].get_text()
-    assert "15 минут" in goal_page and "утром бодрая" in goal_page
-    assert "Подходит такая цель" not in goal_page
-    assert "заниматься дома; массаж" in doc[3].get_text()  # week 1
-    assert "12 недель" in doc[0].get_text()  # the red cover
-    names = {w.field_name for w in doc[2].widgets()}
-    assert "f10" not in names and "f12" not in names and "f232" in names  # printed gone, week 2 fillable
+    assert pdf_planner._title(doc[0]).replace(" ", "").startswith("ПЛАНЕР")  # the red cover first
+    goal_page = _page(doc, "Моя цель на 12 недель")
+    text = goal_page.get_text()
+    assert "15 минут" in text and "утром бодрая" in text and "Утром до всех дел" in text
+    assert "Подходит такая цель" not in text
+    assert text.count("заниматься дома; массаж") == 1  # the week-1 row
+    assert "заниматься дома; массаж" in _page(doc, "Неделя 1").get_text()
+    left = [w for w in goal_page.widgets() if w.field_type_string == "Text"]
+    assert len(left) == 11  # weeks 2-12 stay fillable
+    titles = [pdf_planner._title(p) for p in doc]
+    assert titles.index("С чего начать") < titles.index("Неделя 1")  # Anya: before the weeks
+    assert "смешная" not in " ".join(p.get_text() for p in doc)
+    assert "2 недели бесплатно" not in " ".join(p.get_text() for p in doc)
 
 
 def test_dream_answer_from_the_talk():
