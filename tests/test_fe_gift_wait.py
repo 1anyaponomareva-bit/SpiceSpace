@@ -99,6 +99,35 @@ class AfterOpen(unittest.TestCase):
         fly.assert_awaited_once()
 
 
+class NoOldPaywallBeforeOffer(unittest.TestCase):
+    """She typed «OK» between the gift and the offer and got the old «нужен доступ» (30.11.2026)."""
+
+    def _call(self, flags):
+        import main
+        main._fe_go_ids.clear()
+        prof = {"cycle_flags": {"fe_ev": "2026-11-30", **flags}}
+        prof["cycle_flags"][main.fe.FLAG] = "2026-11-30"
+        msg = mock.AsyncMock()
+        with mock.patch.object(main.db_store, "get_profile", return_value=prof), \
+             mock.patch.object(main, "_bot_reply", new=mock.AsyncMock()) as reply:
+            out = asyncio.run(main._fe_end_in_progress(msg, 7, prof, "ru"))
+        return out, reply
+
+    def test_not_opened_gets_a_nudge_not_the_paywall(self):
+        out, reply = self._call({"fe_wait": "x"})
+        self.assertTrue(out)
+        self.assertIn("планер", reply.await_args.args[1])
+
+    def test_opened_waits_quietly(self):
+        out, reply = self._call({"fe_wait": "x", "fe_go": "y"})
+        self.assertTrue(out)
+        reply.assert_not_awaited()
+
+    def test_after_the_offer_the_paywall_works_again(self):
+        out, reply = self._call({"fe_wait": "x", "fe_go": "y", "fe_offer": "z"})
+        self.assertFalse(out)
+
+
 class ProgramLines(unittest.TestCase):
     def test_program_keeps_lines_and_is_not_cut(self):
         import planner

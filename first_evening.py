@@ -168,6 +168,7 @@ T = {
             "Как откроешь, через минуту я напишу, что дальше."
         ),
         "planner_nudge1": "Загляни в свой планер 🤍 Там уже отмечен твой первый день.",
+        "planner_nudge_reply": "Сначала открой свой планер по кнопке 🤍 Как откроешь, через минуту я напишу, что дальше.",
         "planner_nudge2": "Твой планер ждёт тебя. Открой, когда будет минутка - там всё, о чём мы договорились 🤍",
         "plan_goal": "🎯 Цель: {goal}",
         "plan_step": "👣 Шаг: {step}, {minutes} минут, {freq}",
@@ -325,6 +326,7 @@ T = {
             "Once you open it, I'll write what's next in a minute."
         ),
         "planner_nudge1": "Take a look at your planner 🤍 Your first day is already marked there.",
+        "planner_nudge_reply": "First open your planner with the button 🤍 Once you do, I'll write what's next in a minute.",
         "planner_nudge2": "Your planner is waiting for you. Open it when you have a minute - everything we agreed on is there 🤍",
         "plan_goal": "🎯 Goal: {goal}",
         "plan_step": "👣 Step: {step}, {minutes} minutes, {freq}",

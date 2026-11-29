@@ -3964,6 +3964,23 @@ async def _send_subscription_paywall(
     )
 
 
+async def _fe_end_in_progress(msg, cid: int, profile: dict, lang: str) -> bool:
+    """Anya, 30.11.2026: between the PDF gift and the offer the old «нужен доступ» reply must not
+    come. Not opened yet: a nudge to the planner; opened: quiet, the next message is on its way."""
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    if not flags.get(fe.FLAG) or flags.get("fe_offer"):
+        return False
+    fresh = db_store.get_profile(cid) or {}
+    flags = fresh.get("cycle_flags") if isinstance(fresh.get("cycle_flags"), dict) else flags
+    if not flags.get("fe_wait") or flags.get("fe_offer"):
+        return False
+    if not flags.get("fe_go") and cid not in _fe_go_ids:
+        base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
+        await _bot_reply(msg, str(fe.t(lang, "planner_nudge_reply")),
+                         reply_markup=InlineKeyboardMarkup([[ob.planner_button(base, cid, lang)]]))
+    return True
+
+
 async def _reply_subscription_paywall_if_needed(
     update: Update, cid: int, profile: dict, text: str = ""
 ) -> bool:
@@ -3987,6 +4004,8 @@ async def _reply_subscription_paywall_if_needed(
     if not msg:
         return False
     lang = ui_lang(profile)
+    if await _fe_end_in_progress(msg, cid, profile, lang):
+        return True
     if lava_pay.enabled():
         with suppress(Exception):
             await lava_pay.load_offers()
@@ -8048,6 +8067,8 @@ async def _fe_fly(bot, cid: int) -> None:
                 reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
             )
             _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)
+            with suppress(Exception):
+                db_store.mark_cycle_flag(cid, "fe_offer", datetime.now(timezone.utc).isoformat(timespec="seconds"))
         except Exception as e:
             log.warning("first evening offer failed cid=%s: %s", cid, e)
 
@@ -8061,7 +8082,7 @@ async def _fe_fly(bot, cid: int) -> None:
 # opened the planner (the Mini App asks the API). The wait is in the profile flags (fe_wait / fe_go /
 # fe_prog), so a restart of the bot does not lose it; only the nudges live in memory.
 FE_NEXT_DELAY_S = 60  # she opened the planner: a minute, then the program (if any) or the offer
-FE_PROGRAM_PAUSE_S = 180  # 3 minutes to read the program before the offer
+FE_PROGRAM_PAUSE_S = 60  # Anya, 30.11.2026: a minute after the program, the offer (3 minutes was too long)
 FE_PROGRAM_WAIT_S = 90  # the program is still being made: wait for it this long at most
 FE_OPEN_POLL_S = 15
 FE_NUDGES = ((300, "planner_nudge1"), (3600, "planner_nudge2"))  # not opened: 5 min, 1 hour
