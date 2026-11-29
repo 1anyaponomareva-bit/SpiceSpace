@@ -25,6 +25,7 @@ SPOTS = {
         ("Зачем мне это", "why", 0, 0, False),
         ("Мои 15 минут", "when", 0, 0, False),
         ("Неделя 1", "week", 0, 0, False),  # the row of the week-goals table
+
     ],
     "Неделя 1": [
         ("Моя цель на 12 недель", "goal_short", 0, 0, False),
@@ -51,6 +52,16 @@ def values(fields: dict, goal: str, weekly_goal: str) -> dict:
         "when": _clean(fields.get("when"), 100),
         "week": _clean(weekly_goal or fields.get("step"), 160),
     }
+
+
+def _kind(page) -> str:
+    """Which page this is, by what is printed on it (the design changes, the words stay)."""
+    text = page.get_text()
+    if "Моё дело на 12 недель" in text:
+        return "Моя цель на 12 недель"
+    if re.search(r"(?<!\d)1 из 12", text) and re.search(r"шаг на сегодня", text, re.I):
+        return "Неделя 1"
+    return ""
 
 
 def _title(page) -> str:
@@ -85,7 +96,7 @@ def _fill_page(page, spots, vals) -> None:
     used: set[str] = set()
     for label, key, above, below, covers_next in spots:
         text = vals.get(key) or ""
-        hits = page.search_for(label)
+        hits = page.search_for(label) or page.search_for(label.lower())  # the design may print it in lower case
         if not text or not hits:
             continue
         lab = hits[0]
@@ -120,7 +131,7 @@ def build(fields: dict, goal: str, weekly_goal: str) -> bytes | None:
     try:
         doc = pymupdf.open(TEMPLATE)
         for page in doc:
-            spots = SPOTS.get(_title(page))
+            spots = SPOTS.get(_kind(page))
             if spots:
                 _fill_page(page, spots, vals)
         try:
