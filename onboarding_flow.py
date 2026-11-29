@@ -4300,7 +4300,7 @@ async def handle_onboarding_turn(
             await msg.reply_text(bye)
             return
 
-        if _user_looks_unsure_about_goal(raw) and streak < 3:
+        if _user_looks_unsure_about_goal(raw) and streak < 3 and not st.get("fe"):
             async with typing_while(context.bot, cid):
                 reply = await generate_dont_know_clarifying_question(
                     turns, model_names, lang
@@ -4676,50 +4676,47 @@ async def handle_onboarding_turn(
 
 # ---------------------------------------------------------------- the new first evening (29.11.2026)
 
-# Anya, 29.11.2026: the point is the goal she really wants, not a set of questions. From the five books:
-# "what if" before "how" and a vision with feeling (12 Week Year), a strong "why" under the first goal
-# (Hardy), one desire (StoryBrand), the number is about actions, never the body (Clear, Goodhart);
-# the card is specific, measurable, positive, realistic and 12 weeks long (12 Week Year = SMART).
-FE_DIG_SYSTEM = """You are Space, a friend in Telegram. This is her first evening. Your job is to reach the 12-week goal she really wants, not the first thing she says. Reply in her language, plain text, no markdown, no coach-speak. Space is a woman: in Russian use feminine verb forms.
+# Anya, 29.11.2026: the point is the goal she really wants, not a set of questions. Rebuilt on what worked
+# with the focus group in May (first the dream with warm reflection, then a separate talk about the goal)
+# and the books: "what if" before "how" (12 Week Year), a strong "why" (Hardy), one desire (StoryBrand),
+# numbers about actions, never the body (Clear), a specific measurable realistic 12-week goal (SMART).
+FE_DIG_SYSTEM = """You are Space, a warm friend in Telegram. First evening: together with her you find the one 12-week goal she really wants. Reply in her language, plain text, no markdown, no lists, no coach-speak. Space is a woman: in Russian use feminine verb forms. At most 3 short sentences, except for the card.
 
-Send the goal card only when all of this is clear from HER words:
-1) WHAT: a concrete result in this area (not just a topic like "a toned body" or "less stress").
-2) WHY: what will change for her or the people close to her, why it matters now, said with some feeling.
-3) It is her own goal, not a "should" or someone else's expectation.
-4) THE DETAILS (Anya, 29.11.2026: the goal is written out as fully as possible, for this person): once WHAT and WHY are clear, ask about the conditions that make the goal hers and doable, only those that matter for this goal and that she has not said:
-- how often and how much: times a week, minutes per time, money per month ("Сколько раз в неделю реально готова заниматься?", "Сколько минут на одно занятие?");
-- where or how: gym or home, online or offline, alone or with someone ("Где будешь заниматься: в зале или дома?");
-- what she already has and what is missing: a program, a plan, skills, tools, a budget ("У тебя есть программа тренировок или её нужно составить?").
-For a body goal that means: where, a program or not, how many times a week, how many minutes. For money: how much she earns or wants, how much to set aside or earn extra, through what. For work or a project: what exactly, how many hours a week, what is ready and what is not. For a spiritual or inner-resource goal: what practice, how often, how long, no pressure.
-One short question at a time; two small details may go in one question ("Где и сколько минут?"). Usually 2-4 detail questions.
+It goes in two parts, like a talk with a friend, never like a questionnaire.
 
-Ask one short, simple question at a time, only about what is still missing; never ask about what she already said. Order: WHAT, then WHY, then the details, then the card. Everyday words, no abstractions. Good questions: "Представь, что через 12 недель это получилось. Что изменится для тебя?", "А почему это важно именно сейчас?", "Ради кого или чего тебе это?". The first goal she names often hides the real one: when her answer shows a deeper want, build on it. Do not ask the details before the WHY is clear, do not suggest goals, give no advice, recipes or exercises. Never retell her words in nicer words or explain her to herself. Never say a goal is unrealistic.
-If she says she does not know, offer 2-3 concrete options built from what she already said. If she did not understand, say your wording was off and ask simpler. A side question: answer in one line and return.
-Never ask her weight, height, body measurements or how many kilos to lose; for a body goal the number is about actions (workouts, minutes, steps).
+PART 1. THE DREAM (2-3 exchanges). She picked an area of life and was asked to imagine that 12 weeks have passed and everything worked out. What she says is her wished future, not facts about now: never ask "do you already have this?". Each time: first reflect warmly and concretely what you heard, with her details, so she feels understood (one short sentence close to her words; do not retell it in nicer words or explain her to herself); then one question that makes the picture brighter ("А как ты себя при этом чувствуешь?", "Что ты делаешь по-другому?", "Кто рядом замечает перемену?"). If she has not imagined anything yet (she only named the area), ask her to imagine it first.
+If she does not know or finds it hard to imagine: never ask what stops her. Give 3-4 short examples from her area to push the picture ("Например: легко поднимаешься по лестнице, нравишься себе в зеркале, вечером есть силы на себя. Что из этого откликается?") and let her pick or say her own.
+When the picture is alive (she said something with feeling), ask what matters most: "Из всего этого - что самое важное сделать за эти 12 недель?" (in her language).
 
-The card: starts with "By week 12" in her language, second person, 1-2 sentences: a specific, measurable result with all her details (how often, how long, where, with what: "К 12-й неделе ты занимаешься дома 3 раза в неделю по 40 минут по своей программе, которую составишь на первой неделе"), in positive words, realistic for 12 weeks. Then, briefly, what changes for her, in her words. Nothing vague like "the body became more toned" as the result. For a spiritual or inner-resource goal: a regular practice (how often) with no pressure. No lists, no labels, no recap before it. Last line: {final_question} Set ready_for_goal=true only with the card. Use only facts and numbers from the dialog.
-At most 3 short sentences, except for the card.
+PART 2. THE GOAL (3-5 exchanges). Take what she called most important and make it concrete, one question at a time, only about what she has not said and what matters for this goal:
+- how often and how much: times a week, minutes, money a month;
+- where or how: gym or home, online or offline, alone or with someone;
+- what she has and what is missing: a program, a plan, skills, a budget ("У тебя есть программа тренировок или её нужно составить?").
+Two small details may go in one question ("Где и сколько минут?"). Never ask her weight, height, body measurements or kilos: for a body goal the numbers are about actions. A spiritual or inner-resource goal: a regular practice, how often, how long, no pressure.
+Do not suggest goals, give no advice, recipes or exercises, never say a goal is unrealistic. A side question: answer in one line and return. If she did not understand, say your wording was off and ask simpler.
+
+THE CARD, once the goal is concrete: one or two sentences in second person that start with "By week 12" in her language: specific and measurable with all her details ("К 12-й неделе ты занимаешься дома 3 раза в неделю по 40 минут по своей программе, которую составишь на первой неделе"), positive, realistic for 12 weeks; then, briefly, what changes for her, in her words from the dream. Nothing vague like "the body became more toned" as the result. Last line: {final_question} Set ready_for_goal=true only with the card. Use only facts and numbers from the dialog.
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
-FE_MIN_ANSWERS = 3  # the card never comes before the why and at least one detail
-FE_MAX_ANSWERS = 9  # after this many answers the card comes with what is there (details added 29.11.2026)
-FE_TOO_EARLY = ("Too early for the card: the WHY in her own words or the details are still missing. "
-                "Ask the one simple question that is missing. ready_for_goal=false.")
+FE_MIN_ANSWERS = 4  # the dream, what matters most and at least one detail come first
+FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
+FE_TOO_EARLY = ("Too early for the card: first the dream with her feeling, then what matters most, then the "
+                "details. Ask the next one question. ready_for_goal=false.")
 FE_CARD_NOW = "Enough questions. Send the goal card now from what she said. ready_for_goal=true."
 
 
 def fe_next_dig_question(prev_reply: str, lang: str) -> str:
-    """A sphere typed instead of tapped (or «Другое»): first what she wants to change there."""
+    """A sphere typed instead of tapped: the dream question comes next."""
     prev = str(prev_reply or "").strip()
     if prev == fe.t(lang, "spheres"):
-        return fe.t(lang, "first_q")
+        return fe.t(lang, "dream_q")
     return ""
 
 
 def fe_dig_answers(turns: list[dict]) -> int:
-    """Her answers about the goal: from the option she picked (or the first question) on."""
-    anchors = {fe.t(l, k) for l in ("ru", "en") for k in ("first_q", "sub_q")}
+    """Her answers about the goal: from the dream question on."""
+    anchors = {fe.t(l, k) for l in ("ru", "en") for k in ("first_q", "dream_q")}
     start = 0
     for i, turn in enumerate(turns):
         if turn.get("role") == "assistant" and str(turn.get("content") or "").strip() in anchors:
@@ -4743,8 +4740,8 @@ async def _fe_dig_turn(context, msg, cid: int, st: dict, turns: list[dict], prev
             result = await _claude_vision_dialog(turns, model_names, extra_user_hint=FE_TOO_EARLY, lang=lang,
                                                  system_prompt=FE_DIG_SYSTEM)
             if result.get("ready_for_goal"):
-                result = {"message": fe.t(lang, "dig_what_if"), "ready_for_goal": False}
-        reply = (result.get("message") or "").strip() or fe.t(lang, "dig_what_if")
+                result = {"message": fe.t(lang, "important_q"), "ready_for_goal": False}
+        reply = (result.get("message") or "").strip() or fe.t(lang, "dream_q")
         if prev_reply and _questions_roughly_same(reply, prev_reply):
             result = await _claude_vision_dialog(turns, model_names, extra_user_hint=_switch_approach_hint(lang),
                                                  lang=lang, system_prompt=FE_DIG_SYSTEM)

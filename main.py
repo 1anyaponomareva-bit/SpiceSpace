@@ -7937,34 +7937,13 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             turns = st.setdefault("vision_turns", [])
             if any(t.get("role") == "user" for t in turns if isinstance(t, dict)):
                 return  # she already answered in words
-            sphere = code.split(":", 1)[1]
-            label = fe.sphere_text(sphere, lang)
-            sub_kb = fe.sub_keyboard(sphere, lang) if label else None
-            question = fe.t(lang, "sub_q" if sub_kb else "first_q" if label else "other_q")
+            # Anya, 29.11.2026: like the focus group in May, first the dream, then the goal
+            label = fe.sphere_text(code.split(":", 1)[1], lang)
+            question = fe.t(lang, "dream_q" if label else "other_q")
             if label:
                 turns.append({"role": "user", "content": label})
             turns.append({"role": "assistant", "content": question})
-            await context.bot.send_message(chat_id=cid, text=question, reply_markup=sub_kb)
-            return
-        if code.startswith("sub:"):
-            turns = st.setdefault("vision_turns", [])
-            last = ob._last_assistant_reply(turns)
-            if int(st.get("step") or 0) != ob.OB_VISION_DIALOG or last != fe.t(lang, "sub_q"):
-                return
-            _, sphere, opt = (code.split(":") + ["", ""])[:3]
-            label = fe.sub_text(sphere, opt, lang)
-            if not label:  # «Своё ✍️»: she writes it herself
-                question = fe.t(lang, "other_q")
-                turns.append({"role": "assistant", "content": question})
-                await context.bot.send_message(chat_id=cid, text=question)
-                return
-            turns.append({"role": "user", "content": label})
-
-            async def _reply(text, reply_markup=None, **kw):
-                return await context.bot.send_message(chat_id=cid, text=text, reply_markup=reply_markup)
-
-            await ob._fe_dig_turn(context, SimpleNamespace(reply_text=_reply), cid, st, turns, last,
-                                  model_names, lang)
+            await context.bot.send_message(chat_id=cid, text=question)
             return
         if int(st.get("step") or 0) == ob.OB_FE:
             async with typing_while(context.bot, cid):

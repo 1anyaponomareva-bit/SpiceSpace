@@ -240,26 +240,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_dig_first_question_fixed_then_free():
-    """Anya, 29.11.2026: after the sphere the first question is fixed, then Space digs for the real goal."""
+def test_dream_first_then_goal():
+    """Anya, 29.11.2026: like the focus group in May: the sphere, the dream, then the goal; no sub-topics."""
     import onboarding_flow as ob
+    assert not hasattr(fe, "SUB")
+    assert fe.t("ru", "spheres").startswith("Давай выберем одну цель")
     for lang in ("ru", "en"):
-        assert ob.fe_next_dig_question(fe.t(lang, "spheres"), lang) == fe.t(lang, "first_q")
-        assert ob.fe_next_dig_question(fe.t(lang, "other_q"), lang) == ""
-        assert ob.fe_next_dig_question(fe.t(lang, "first_q"), lang) == ""
+        assert ob.fe_next_dig_question(fe.t(lang, "spheres"), lang) == fe.t(lang, "dream_q")
+        assert ob.fe_next_dig_question(fe.t(lang, "dream_q"), lang) == ""
     turns = [{"role": "assistant", "content": fe.t("ru", "spheres")}, {"role": "user", "content": "Здоровье"},
-             {"role": "assistant", "content": fe.t("ru", "first_q")}, {"role": "user", "content": "a"}]
+             {"role": "assistant", "content": fe.t("ru", "dream_q")}, {"role": "user", "content": "a"}]
     assert ob.fe_dig_answers(turns) == 1
-    turns += [{"role": "assistant", "content": "q"}, {"role": "user", "content": "b"}]
-    assert ob.fe_dig_answers(turns) == 2
-    assert "weight" in ob.FE_DIG_SYSTEM and "{final_question}" in ob.FE_DIG_SYSTEM
+    for word in ("DREAM", "weight", "{final_question}", "never ask what stops her"):
+        assert word in ob.FE_DIG_SYSTEM
 
 
-def test_dig_no_card_after_first_answer():
-    """The card the model sends after the first answer is held back: a question goes instead."""
+def test_dig_no_card_too_early():
+    """A card the model sends after one answer is held back: «what matters most» goes instead."""
     import onboarding_flow as ob
     st = {"fe": True, "step": ob.OB_VISION_DIALOG}
-    turns = [{"role": "assistant", "content": fe.t("ru", "first_q")}, {"role": "user", "content": "подтянутое тело"}]
+    turns = [{"role": "assistant", "content": fe.t("ru", "dream_q")}, {"role": "user", "content": "подтянутое тело"}]
     card = {"message": "К 12-й неделе ты тренируешься.\nПодходит такая цель?", "ready_for_goal": True}
     sent = []
 
@@ -272,24 +272,6 @@ def test_dig_no_card_after_first_answer():
 
     ctx = type("C", (), {"bot": mock.AsyncMock()})()
     with mock.patch.object(ob, "_claude_vision_dialog", dialog):
-        asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "first_q"), ["m"], "ru"))
-    assert sent == [fe.t("ru", "dig_what_if")]
+        asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "dream_q"), ["m"], "ru"))
+    assert sent == [fe.t("ru", "important_q")]
     assert st["step"] == ob.OB_VISION_DIALOG
-
-
-def test_sub_options_fit_one_row():
-    """Anya, 29.11.2026: options under each sphere, one per row, short enough to show whole."""
-    for sphere, opts in fe.SUB.items():
-        assert 4 <= len(opts) <= 5
-        for code, ru, en in opts:
-            assert len(ru) <= 25 and len(en) <= 30, ru
-            assert len(f"fe:sub:{sphere}:{code}".encode()) <= 64
-        kb = fe.sub_keyboard(sphere, "ru")
-        rows = kb.inline_keyboard
-        assert all(len(r) == 1 for r in rows)
-        assert rows[-1][0].text == "Своё ✍️"
-    assert fe.sub_keyboard("other", "ru") is None
-    assert fe.sub_text("health", "weight", "ru") == "Похудеть, подтянуть тело"
-    import onboarding_flow as ob
-    turns = [{"role": "assistant", "content": fe.t("ru", "sub_q")}, {"role": "user", "content": "Начать спорт"}]
-    assert ob.fe_dig_answers(turns) == 1
