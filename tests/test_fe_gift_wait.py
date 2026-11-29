@@ -1,6 +1,7 @@
 """Anya, 30.11.2026: the PDF gift and «Мой планер» in one message, the first evening marked done,
-the next message only after she opened the planner, nudges until then."""
+the next message only after she opened the planner (kept in the profile flags, survives a restart)."""
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -9,59 +10,103 @@ from zoneinfo import ZoneInfo
 import onboarding_flow as ob
 
 
-def _run(opened: bool, pdf_ok: bool = True):
+def _run(pdf_ok: bool = True, program_need: bool = False):
     bot = mock.AsyncMock()
     pdf = mock.AsyncMock(return_value=pdf_ok)
-    fly = mock.AsyncMock()
-    ctx = SimpleNamespace(bot=bot, bot_data={"fe_pdf": pdf, "fe_fly": fly, "fe_opened": lambda cid: opened})
+    wait = mock.AsyncMock()
+    ctx = SimpleNamespace(bot=bot, bot_data={"fe_pdf": pdf, "fe_wait": wait})
     msg = mock.AsyncMock()
-    st = {"fe_data": {"goal": "Тренироваться дома", "step": "Тренировка 15 минут"}}
-    marks = []
+    st = {"fe_data": {"goal": "Тренироваться дома", "step": "Тренировка 15 минут",
+                      "program_need": "дома, ноги" if program_need else ""}}
+    marks, flags = [], {}
 
-    async def no_sleep(_s):
-        return None
+    def flag(cid, key, value=None):
+        flags[key] = value
 
-    with mock.patch.object(ob.db, "mark_cycle_flag", return_value=None), \
+    with mock.patch.object(ob.db, "mark_cycle_flag", side_effect=flag), \
          mock.patch.object(ob.db, "patch_daily_summary", side_effect=lambda *a, **k: marks.append(k)), \
-         mock.patch.object(ob, "FE_NEXT_DELAY_S", 0), mock.patch.object(ob, "FE_OPEN_POLL_S", 300), \
-         mock.patch.object(ob, "FE_WAIT_OPEN_MAX_S", 3600 * 3), mock.patch.object(ob.asyncio, "sleep", no_sleep):
+         mock.patch.object(ob.fe, "program", new=mock.AsyncMock(return_value="1. Мостик\n2. Приседания")), \
+         mock.patch.object(ob, "FE_BACKGROUND", False):
         asyncio.run(ob._complete_first_evening(ctx, msg, 7, st, {"main_goal": "x"}, {}, "ru",
                                                ZoneInfo("Europe/Moscow"), False))
-    return bot, pdf, fly, msg, marks
+    return bot, pdf, wait, msg, marks, flags
 
 
 class GiftAndWait(unittest.TestCase):
     def test_one_message_with_the_pdf_and_the_button(self):
-        bot, pdf, fly, msg, marks = _run(opened=True)
+        bot, pdf, wait, msg, marks, flags = _run()
         pdf.assert_awaited_once()
         self.assertIn("reply_markup", pdf.await_args.kwargs)
-        self.assertIn("подарок", pdf.await_args.kwargs["caption"])
+        self.assertIn("что дальше", pdf.await_args.kwargs["caption"])
         msg.reply_text.assert_not_awaited()  # no separate planner message
-        fly.assert_awaited_once()
-        bot.send_message.assert_not_awaited()  # opened: no nudges
+        wait.assert_awaited_once()  # nudges until she opens it
+        bot.send_message.assert_not_awaited()  # nothing else right away
         self.assertEqual(marks[0]["task_completed"], "true")
+        self.assertIn("fe_wait", flags)  # the wait survives a restart
 
-    def test_not_opened_gets_two_nudges_then_goes_on(self):
-        bot, pdf, fly, msg, marks = _run(opened=False)
-        texts = [c.kwargs["text"] for c in bot.send_message.await_args_list]
-        self.assertEqual(len(texts), 2)
-        self.assertIn("планер", texts[0])
-        fly.assert_awaited_once()
+    def test_program_is_made_and_kept_not_sent(self):
+        bot, pdf, wait, msg, marks, flags = _run(program_need=True)
+        self.assertIn("Мостик", flags["planner"])
+        self.assertEqual(flags["fe_prog_need"], "1")
+        bot.send_message.assert_not_awaited()
 
     def test_no_pdf_falls_back_to_the_planner_message(self):
-        bot, pdf, fly, msg, marks = _run(opened=True, pdf_ok=False)
+        bot, pdf, wait, msg, marks, flags = _run(pdf_ok=False)
         msg.reply_text.assert_awaited_once()
 
 
-if __name__ == "__main__":
-    unittest.main()
+class AfterOpen(unittest.TestCase):
+    def setUp(self):
+        import main
+        self.main = main
+        main._fe_go_ids.clear()
+
+    def test_opening_starts_the_next_step_once(self):
+        m = self.main
+        prof = {"cycle_flags": {"fe_wait": "2026-11-30T00:00:00+00:00"}}
+        with mock.patch.object(m.db_store, "mark_cycle_flag") as mark, \
+             mock.patch.object(m, "_bot_loop", object()), \
+             mock.patch.object(m, "telegram_app", SimpleNamespace(bot=object())), \
+             mock.patch.object(m.asyncio, "run_coroutine_threadsafe") as run:
+            run.side_effect = lambda coro, loop: coro.close()
+            m._note_fe_opened("7", prof)
+            m._note_fe_opened("7", prof)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(mark.call_args.args[1], "fe_go")
+
+    def test_not_waiting_does_nothing(self):
+        m = self.main
+        with mock.patch.object(m.asyncio, "run_coroutine_threadsafe") as run:
+            m._note_fe_opened("7", {"cycle_flags": {}})
+            m._note_fe_opened("8", {"cycle_flags": {"fe_wait": "x", "fe_go": "y"}})
+        run.assert_not_called()
+
+    def test_after_open_sends_the_program_then_the_offer(self):
+        m = self.main
+        prof = {"language_code": "ru",
+                "cycle_flags": {"planner": json.dumps({"program": "1. Мостик"}), "fe_prog_need": "1"}}
+        bot = mock.AsyncMock()
+
+        async def no_sleep(_s):
+            return None
+
+        with mock.patch.object(m.db_store, "get_profile", return_value=prof), \
+             mock.patch.object(m.db_store, "mark_cycle_flag"), \
+             mock.patch.object(m, "_fe_fly", new=mock.AsyncMock()) as fly, \
+             mock.patch.object(m.asyncio, "sleep", no_sleep):
+            asyncio.run(m._fe_after_open(bot, 7))
+        self.assertIn("Мостик", bot.send_message.await_args.kwargs["text"])
+        fly.assert_awaited_once()
 
 
 class ProgramLines(unittest.TestCase):
     def test_program_keeps_lines_and_is_not_cut(self):
-        import json
         import planner
         prog = "Программа 💪\n\n🔥 Разминка\nКруги плечами\n\n1. Мостик\n2. Приседания\n" + "x" * 900
         out = planner.fields({planner.STATE: json.dumps({"program": prog})})
         self.assertIn("\n1. Мостик\n2. Приседания", out["program"])
         self.assertGreater(len(out["program"]), 900)
+
+
+if __name__ == "__main__":
+    unittest.main()

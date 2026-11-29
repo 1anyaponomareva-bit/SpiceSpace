@@ -8057,26 +8057,95 @@ async def _fe_fly(bot, cid: int) -> None:
         await _offer()
 
 
-# Anya, 30.11.2026: the next message comes only after she opened her planner (the Mini App asks the API)
-_fe_opened_ids: set[int] = set()
+# Anya, 30.11.2026: after the PDF gift with «Мой планер» the next message comes only a minute after she
+# opened the planner (the Mini App asks the API). The wait is in the profile flags (fe_wait / fe_go /
+# fe_prog), so a restart of the bot does not lose it; only the nudges live in memory.
+FE_NEXT_DELAY_S = 60  # she opened the planner: a minute, then the program (if any) or the offer
+FE_PROGRAM_PAUSE_S = 180  # 3 minutes to read the program before the offer
+FE_PROGRAM_WAIT_S = 90  # the program is still being made: wait for it this long at most
+FE_OPEN_POLL_S = 15
+FE_NUDGES = ((300, "planner_nudge1"), (3600, "planner_nudge2"))  # not opened: 5 min, 1 hour
+FE_WAIT_OPEN_MAX_S = 3 * 3600  # never opened in 3 hours: the program and the offer come anyway
+_bot_loop: asyncio.AbstractEventLoop | None = None
+_fe_go_ids: set[int] = set()
+
+
+def _fe_mark_go(cid: int) -> bool:
+    """True the first time: the step after the planner starts once per person."""
+    if cid in _fe_go_ids:
+        return False
+    _fe_go_ids.add(cid)
+    with suppress(Exception):
+        db_store.mark_cycle_flag(cid, "fe_go", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    return True
 
 
 def _note_fe_opened(tid: str, profile: dict) -> None:
+    """The Mini App was opened (API call from a worker thread): start what comes after the planner."""
     try:
         cid = int(tid)
     except (TypeError, ValueError):
         return
     flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
-    if cid in _fe_opened_ids or not flags.get(fe.FLAG):
+    if not flags.get("fe_wait") or flags.get("fe_go") or cid in _fe_go_ids:
         return
-    _fe_opened_ids.add(cid)
-    if not flags.get("fe_opened"):
-        with suppress(Exception):
-            db_store.mark_cycle_flag(cid, "fe_opened", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    if not _fe_mark_go(cid):
+        return
+    loop = _bot_loop
+    if loop is None or telegram_app is None or telegram_app.bot is None:
+        return
+    asyncio.run_coroutine_threadsafe(_fe_after_open(telegram_app.bot, cid), loop)
 
 
-def _fe_was_opened(cid: int) -> bool:
-    return int(cid) in _fe_opened_ids
+async def _fe_after_open(bot, cid: int, delay: float | None = None) -> None:
+    """A minute after she opened the planner: the program (made at the end of the evening), then the offer."""
+    try:
+        await asyncio.sleep(FE_NEXT_DELAY_S if delay is None else delay)
+        waited = 0
+        while True:
+            prof = db_store.get_profile(cid) or {}
+            flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+            try:
+                fields = json.loads(str(flags.get("planner") or "{}"))
+            except ValueError:
+                fields = {}
+            prog = str((fields if isinstance(fields, dict) else {}).get("program") or "").strip()
+            if prog or not flags.get("fe_prog_need") or waited >= FE_PROGRAM_WAIT_S:
+                break
+            await asyncio.sleep(10)
+            waited += 10
+        lang = ui_lang(prof)
+        if prog and not flags.get("fe_prog"):
+            await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}")
+            with suppress(Exception):
+                db_store.mark_cycle_flag(cid, "fe_prog", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            await asyncio.sleep(FE_PROGRAM_PAUSE_S)
+        await _fe_fly(bot, cid)
+    except Exception as e:
+        log.warning("first evening after planner failed cid=%s: %s", cid, e)
+
+
+async def _fe_wait_open(bot, cid: int, lang: str, keyboard) -> None:
+    """Not opened yet: gentle nudges with the button; after 3 hours it goes on anyway."""
+    waited = 0
+    nudges = list(FE_NUDGES)
+    while waited < FE_WAIT_OPEN_MAX_S:
+        if cid in _fe_go_ids:
+            return
+        if nudges and waited >= nudges[0][0]:
+            _, key = nudges.pop(0)
+            prof = db_store.get_profile(cid) or {}
+            flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+            if flags.get("fe_go"):
+                return
+            try:
+                await bot.send_message(chat_id=cid, text=str(fe.t(lang, key)), reply_markup=keyboard)
+            except Exception as e:
+                log.warning("planner nudge failed cid=%s: %s", cid, e)
+        await asyncio.sleep(FE_OPEN_POLL_S)
+        waited += FE_OPEN_POLL_S
+    if _fe_mark_go(cid):
+        await _fe_after_open(bot, cid, delay=0)
 
 
 FE_OFFER_AFTER_GIFT_S = 300  # Anya, 30.11.2026: 5 minutes with the PDF gift before the offer
@@ -10807,7 +10876,7 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["notify_onboarding_done"] = notify_onboarding_done
     telegram_app.bot_data["fe_fly"] = _fe_fly  # the gift and the offer after the first evening
     telegram_app.bot_data["fe_pdf"] = _fe_send_pdf_gift  # the PDF gift with the planner button
-    telegram_app.bot_data["fe_opened"] = _fe_was_opened  # she opened the Mini App after the first evening
+    telegram_app.bot_data["fe_wait"] = _fe_wait_open  # nudges until she opens the planner
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
     telegram_app.bot_data["after_weekly_goal_saved"] = _after_weekly_goal_saved
@@ -11367,6 +11436,8 @@ async def _bootstrap_bot() -> None:
     await bot.delete_webhook(drop_pending_updates=False)
     await asyncio.sleep(3)
     await telegram_app.updater.start_polling(allowed_updates=Update.ALL_TYPES)
+    global _bot_loop
+    _bot_loop = asyncio.get_running_loop()  # the Mini App API (worker threads) starts bot jobs here
     log.info(
         "Telegram polling started. Claude primary=%s chain=%s",
         model_chain[0],

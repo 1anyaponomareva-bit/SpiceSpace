@@ -4709,11 +4709,7 @@ Do not suggest goals, give no advice, recipes or exercises, never say a goal is 
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
-FE_NEXT_DELAY_S = 60  # Anya, 30.11.2026: a minute after she opened the planner, the next message
-FE_OPEN_POLL_S = 10  # how often to look whether she opened the planner
-FE_NUDGES = ((300, "planner_nudge1"), (3600, "planner_nudge2"))  # not opened: 5 min, 1 hour
-FE_WAIT_OPEN_MAX_S = 3 * 3600  # never opened in 3 hours: the program and the offer come anyway
-FE_PROGRAM_PAUSE_S = 180  # Anya, 30.11.2026: 3 minutes to read the program before the offer
+FE_BACKGROUND = True  # the program and the nudges run in the background (tests: False)
 FE_MIN_ANSWERS = 3  # the dream, the action and at least one detail come first
 FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "
@@ -4844,71 +4840,34 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
     if not sent:
         await msg.reply_text(fe.gift_text(data, lang), reply_markup=planner_kb)
     model_names = context.bot_data.get("claude_model_names") or []
+    # Anya, 30.11.2026: what comes next waits until she opens her planner. The wait is kept in the
+    # profile, so a restart of the bot does not lose it (main.py: _note_fe_opened -> _fe_after_open).
+    for key, value in (("fe_wait", datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                       ("fe_prog_need", "1" if data.get("program_need") else "")):
+        if not value:
+            continue
+        try:
+            db.mark_cycle_flag(cid, key, value)
+        except Exception as e:
+            log.warning("first evening flag %s not saved cid=%s: %s", key, cid, e)
 
-    async def _program() -> bool:
-        """Anya, 29.11.2026: the program Space promised, not «go and find one».
-        30.11.2026: not together with the planner link: she looks at the planner first."""
-        if not data.get("program_need"):
-            return False
-        async with typing_while(context.bot, cid):
+    async def _make_program() -> None:
+        """The program Space promised (29.11.2026), made now and kept in the planner; sent after she opened it."""
+        try:
             prog = await fe.program(data, model_names, lang)
-        if not prog:
-            return False
-        await context.bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}")
-        try:
-            updated = db.mark_cycle_flag(cid, "planner", json.dumps({**fields, "program": prog}, ensure_ascii=False))
-            if isinstance(updated, dict):
-                profile.update(updated)
+            if prog:
+                db.mark_cycle_flag(cid, "planner", json.dumps({**fields, "program": prog}, ensure_ascii=False))
         except Exception as e:
-            log.warning("first evening program not saved cid=%s: %s", cid, e)
-        return True
+            log.warning("first evening program not made cid=%s: %s", cid, e)
 
-    start = today
-    with_cycle = str(profile.get("cycle_start_date") or "")[:10]
-    if with_cycle:
-        try:
-            start = date.fromisoformat(with_cycle)
-        except ValueError:
-            pass
-    fly_fn = context.bot_data.get("fe_fly")
-    opened_fn = context.bot_data.get("fe_opened")
-
-    async def _wait_opened() -> None:
-        """Anya, 30.11.2026: the next message only a minute after she opened her planner;
-        until then gentle nudges with the button. After the last wait it goes on anyway."""
-        if not callable(opened_fn):
-            await asyncio.sleep(FE_NEXT_DELAY_S)
-            return
-        waited = 0
-        nudges = list(FE_NUDGES)
-        while waited < FE_WAIT_OPEN_MAX_S:
-            if opened_fn(cid):
-                await asyncio.sleep(FE_NEXT_DELAY_S)
-                return
-            if nudges and waited >= nudges[0][0]:
-                _, key = nudges.pop(0)
-                try:
-                    await context.bot.send_message(chat_id=cid, text=str(fe.t(lang, key)), reply_markup=planner_kb)
-                except Exception as e:
-                    log.warning("planner nudge failed cid=%s: %s", cid, e)
-            await asyncio.sleep(FE_OPEN_POLL_S)
-            waited += FE_OPEN_POLL_S
-
-    async def _next() -> None:
-        # in the background so her messages meanwhile are answered as usual
-        await _wait_opened()
-        try:
-            if await _program() and FE_PROGRAM_PAUSE_S > 0:
-                await asyncio.sleep(FE_PROGRAM_PAUSE_S)  # time to read the program before the offer
-        except Exception as e:
-            log.warning("first evening program failed cid=%s: %s", cid, e)
-        try:
-            if callable(fly_fn):
-                await fly_fn(context.bot, cid)
-        except Exception as e:
-            log.warning("first evening gift/offer failed cid=%s: %s", cid, e)
-
-    if FE_NEXT_DELAY_S <= 0:
-        await _next()
-    else:
-        asyncio.create_task(_next())
+    jobs = []
+    if data.get("program_need"):
+        jobs.append(_make_program())
+    wait_fn = context.bot_data.get("fe_wait")
+    if callable(wait_fn):  # nudges while she has not opened the planner
+        jobs.append(wait_fn(context.bot, cid, lang, planner_kb))
+    for job in jobs:
+        if FE_BACKGROUND:
+            asyncio.create_task(job)  # her messages meanwhile are answered as usual
+        else:
+            await job

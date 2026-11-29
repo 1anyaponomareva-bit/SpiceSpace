@@ -157,16 +157,15 @@ T = {
         "min_done": "Первая отметка в твоём планере 🤍",
         "min_tomorrow": "Хорошо. Завтра {when} я напомню.",
         "when_default": "утром",
-        "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Загляни, он ждёт тебя по кнопке ниже.",
+        "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Открой его по кнопке ниже - как откроешь, через минуту я напишу, что дальше.",
         "program_intro": "Как обещала, твоя программа 💪 Она есть и в планере.",
         # Anya, 30.11.2026: the planner and the PDF gift in one message; nudges until she opens the planner
         "gift_with_pdf": (
-            "А вот и подарок 🎁\n\n"
-            "Я заполнила для тебя планер на все 12 недель - он в файле: твоя цель, твоё «зачем» и план первой "
-            "недели уже там. Его можно распечатать и повесить на видное место или заполнять прямо в телефоне. "
-            "Покажи его одному близкому человеку: когда кто-то знает про твою цель, держаться легче.\n\n"
-            "А по кнопке ниже - твой планер в приложении: там ты будешь отмечать каждый день. "
-            "Первый день уже отмечен 🤍"
+            "Готово, твой план собран 🎁\n\n"
+            "📄 Файл - это мой подарок: планер на все 12 недель, уже заполненный твоей целью и твоим «зачем». "
+            "Его можно распечатать или заполнять в телефоне. Посмотришь его потом, он никуда не денется.\n\n"
+            "📱 А сейчас нажми «Открыть мой планер» ниже. Там ты будешь каждый день отмечать шаги, первый день уже отмечен 🤍\n\n"
+            "Как откроешь, через минуту я напишу, что дальше."
         ),
         "planner_nudge1": "Загляни в свой планер 🤍 Там уже отмечен твой первый день.",
         "planner_nudge2": "Твой планер ждёт тебя. Открой, когда будет минутка - там всё, о чём мы договорились 🤍",
@@ -317,12 +316,13 @@ T = {
         "min_done": "The first mark in your planner 🤍",
         "min_tomorrow": "Okay. Tomorrow {when} I'll remind you.",
         "when_default": "in the morning",
-        "gift": "I've put together your planner for this week - everything we agreed on is there. Take a look, it's behind the button below.",
+        "gift": "I've put together your planner for this week - everything we agreed on is there. Open it with the button below - once you do, I'll write what's next in a minute.",
         "program_intro": "As promised, here is your program 💪 It's in your planner too.",
         "gift_with_pdf": (
-            "Here's a gift 🎁\n\nI've filled in a planner for all 12 weeks for you - it's in the file. "
-            "And behind the button below is your planner in the app: that's where you'll mark every day. "
-            "Day one is already marked 🤍"
+            "Done, your plan is ready 🎁\n\n"
+            "📄 The file is my gift: a planner for all 12 weeks, already filled in. You can look at it later.\n\n"
+            "📱 Now tap «Open my planner» below. That's where you'll mark your steps every day, day one is already marked 🤍\n\n"
+            "Once you open it, I'll write what's next in a minute."
         ),
         "planner_nudge1": "Take a look at your planner 🤍 Your first day is already marked there.",
         "planner_nudge2": "Your planner is waiting for you. Open it when you have a minute - everything we agreed on is there 🤍",
