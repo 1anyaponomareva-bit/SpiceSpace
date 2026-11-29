@@ -45,10 +45,30 @@ def _clean(v: object, limit: int = 600) -> str:
     return " ".join(str(v or "").split())[:limit]
 
 
+def _clean_lines(v: object, limit: int = 2500) -> str:
+    """Anya, 30.11.2026: the program keeps its lines (warm-up, exercises one per line) and is not cut."""
+    lines = [" ".join(x.split()) for x in str(v or "").splitlines()]
+    out, blank = [], False
+    for x in lines:
+        if not x:
+            blank = bool(out)
+            continue
+        if blank:
+            out.append("")
+        out.append(x)
+        blank = False
+    return "\n".join(out)[:limit]
+
+
 def fields(flags: object) -> dict:
     """The new first evening's answers; only the known keys, as text."""
     st = _load(flags.get(STATE) if isinstance(flags, dict) else None)
-    return {k: _clean(st.get(k)) for k in FIELDS if _clean(st.get(k))}
+    out = {}
+    for k in FIELDS:
+        v = _clean_lines(st.get(k)) if k == "program" else _clean(st.get(k))
+        if v:
+            out[k] = v
+    return out
 
 
 def snapshot_key(week: int) -> str:

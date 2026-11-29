@@ -55,3 +55,13 @@ class GiftAndWait(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProgramLines(unittest.TestCase):
+    def test_program_keeps_lines_and_is_not_cut(self):
+        import json
+        import planner
+        prog = "Программа 💪\n\n🔥 Разминка\nКруги плечами\n\n1. Мостик\n2. Приседания\n" + "x" * 900
+        out = planner.fields({planner.STATE: json.dumps({"program": prog})})
+        self.assertIn("\n1. Мостик\n2. Приседания", out["program"])
+        self.assertGreater(len(out["program"]), 900)
