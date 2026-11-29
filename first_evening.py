@@ -423,12 +423,18 @@ def _dialog_text(st: dict) -> str:
     return "\n".join(lines[-24:])
 
 
+_NO_ANSWER_RE = re.compile(r"(не знаю|незнаю|хз|не понимаю|не уверена|сложно сказать|i don'?t know|no idea|idk|не)?")
+
+
 async def extract(st: dict, model_names: list[str]) -> dict:
     prompt = f"Goal card she confirmed: {st.get('main_goal')}\n\nDialog:\n{_dialog_text(st)}"
     out = await _ask_model(_EXTRACT_SYSTEM, prompt, model_names, "onb_fe_extract")
     actions = [_clean(a, 80) for a in (out.get("actions") or []) if _clean(a, 80)][:3]
+    why = _clean(out.get("why"), 400)
+    if _NO_ANSWER_RE.fullmatch(why.lower().strip(" .!?…")):  # 29.11.2026: «Не знаю» became her «why»
+        why = ""
     res = {
-        "why": _clean(out.get("why"), 400),
+        "why": why,
         "identity": _clean(out.get("identity"), 200),
         "derail": _clean(out.get("derail"), 160),
         "actions": actions,
@@ -775,6 +781,10 @@ async def on_text(bot, cid: int, st: dict, raw: str, model_names: list[str], lan
     if not text:
         return False
     if step in ("why_ask", "why_write", "why_confirm"):
+        if _NO_ANSWER_RE.fullmatch(text.lower().strip(" .!?…")):  # «не знаю» is not her «why»
+            data["why"] = ""
+            await _ask_identity(bot, cid, st, lang)
+            return True
         data["why"] = text
         if step == "why_ask":
             await _ask_why_confirm(bot, cid, st, lang)

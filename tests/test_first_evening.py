@@ -329,3 +329,10 @@ def test_space_makes_the_program():
     with mock.patch.object(fe, "_ask_model", fake):
         out = asyncio.run(fe.program({"goal": "x", "program_need": "дома, живот"}, ["m"], "ru"))
     assert "мостик" in out
+
+
+def test_dont_know_is_not_her_why():
+    """Anya, 29.11.2026: «Не знаю» was shown back as her «why»."""
+    for txt in ("Не знаю", "не знаю...", "хз", ""):
+        assert fe._NO_ANSWER_RE.fullmatch(txt.lower().strip(" .!?…"))
+    assert not fe._NO_ANSWER_RE.fullmatch("хочу нравиться себе")
