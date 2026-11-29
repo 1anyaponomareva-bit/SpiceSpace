@@ -86,7 +86,7 @@ T = {
         "note": (
             "Приятно познакомиться, {name} 🤍\n\n"
             "И сразу честно: я ИИ, не психолог и не врач. Со здоровьем и тяжёлыми состояниями лучше "
-            "к специалисту, а я рядом с твоей целью и маленькими шагами. Спейс для тех, кому уже есть 18."
+            "к специалисту. Моя работа - помочь тебе дойти до цели. Спейс для тех, кому уже есть 18."
         ),
         "spheres": "Давай выберем одну цель, которую ты доведёшь до конца за 12 недель. С какой части жизни начнём?",
         "first_q": "Что в этом хочется изменить в первую очередь?",
@@ -209,7 +209,7 @@ T = {
         "note": (
             "Nice to meet you, {name} 🤍\n\n"
             "And to be honest right away: I'm an AI, not a therapist or a doctor. For health or anything "
-            "heavy, a specialist is better, and I'm here for your goal and the small steps. Space is for "
+            "heavy, a specialist is better. My job is to help you reach your goal. Space is for "
             "people who are 18+."
         ),
         "spheres": "Let's pick one goal you'll see through in 12 weeks. Which part of life shall we start with?",
