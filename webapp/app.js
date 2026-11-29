@@ -237,7 +237,7 @@
     'yoga-woman', 'jade-roller', 'sleep-mask', 'poodle', 'latte-top', 'matcha-top',
     'iced-latte', 'iced-matcha', 'avocado-toast', 'veggie-bag', 'money', 'key', 'ace-lucky', 'eight-ball',
     'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'claw-clip', 'wavy-comb', 'scrunchie',
-    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree'];
+    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree', 'claw-clip-brown', 'comb-tortoise'];
   const STK_KEY = 'home_sticker';
   let ownSticker = null;
 
