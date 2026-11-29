@@ -232,11 +232,11 @@
   // 30.11.2026 (Anya): one sticker on the home screen chosen by the goal sphere; she can pick her own.
   const STICKERS = ['money-fan', 'fit-woman', 'belly', 'gym-view', 'gua-sha', 'robe', 'pearl', 'orchid',
     'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'coffee-top', 'bear-mug', 'palm', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'avocado-plate',
-    'book', 'coconut', 'brush',
+    'book', 'coconut',
     // 30.11.2026: the rest of Anya's pictures
     'yoga-woman', 'jade-roller', 'sleep-mask', 'poodle', 'latte-top', 'matcha-top', 'iced-matcha', 'avocado-toast', 'money', 'key', 'ace-lucky', 'eight-ball',
-    'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'wavy-comb', 'scrunchie',
-    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree', 'comb-tortoise'];
+    'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'scrunchie',
+    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree'];
   const STK_KEY = 'home_sticker';
   let ownSticker = null;
 
