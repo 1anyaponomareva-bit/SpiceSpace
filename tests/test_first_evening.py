@@ -53,11 +53,11 @@ class Steps(unittest.TestCase):
         run(fe.start(self.bot, 1, self.st, ["m"], "ru"))
         self.assertEqual(self.st["step"], ob.OB_FE)
         text, data = self.bot.sent[-1]
+        # 29.11.2026: why and who she'll be in one message
         self.assertIn("«хочу спокойно жить»", text)
-        self.assertEqual(data, ["fe:why:y", "fe:why:n"])
-        text, _ = self.tap("why:y")
-        self.assertEqual(text, "Получается, через 12 недель ты - та, кто спокойно открывает банковское приложение")
-        text, data = self.tap("idn:y")
+        self.assertIn("та, кто спокойно открывает банковское приложение", text)
+        self.assertEqual(data, ["fe:why:y", "fe:why:n", "fe:idn:n"])
+        text, data = self.tap("why:y")
         self.assertEqual(data, ["fe:act:0", "fe:act:1", "fe:act:own"])
         text, data = self.tap("act:0")
         self.assertEqual(text, fe.t("ru", "when", minutes=15))
@@ -71,11 +71,9 @@ class Steps(unittest.TestCase):
         text, data = self.tap("ver:y")
         self.assertEqual(text, fe.t("ru", "derail_hard"))
         self.assertIn("fe:drs:too_much", data)
-        text, _ = self.tap("drs:too_much")
+        text, data = self.tap("drs:too_much")  # smaller step and «minimum today?» in one message
         self.assertIn("10 минут", text)
-        self.assertIn("делаешь минимум: записать одну трату", text)
-        text, data = self.tap("drl:y")
-        self.assertIn("записать одну трату", text)
+        self.assertIn("А минимум сделаешь сегодня? Это 2 минуты: записать одну трату", text)
         self.assertEqual(data, ["fe:min:now", "fe:min:later"])
         self.tap("min:now")
         self.tap("min:did")
@@ -365,3 +363,21 @@ def test_offer_by_the_books():
     assert "Отменить можно в любой момент" in text and "дешевле, чем 3 раза по месяцу" in text
     assert "85%" in fe.T["ru"]["next"] and "1 до 10" not in fe.T["ru"]["next"]
     assert "близкому человеку" in fe.t("ru", "gift_pdf")
+
+
+def test_no_repeats_after_the_goal():
+    """29.11.2026: «who you'll be» never repeats the goal; «what knocks you off» goes into «minimum today»."""
+    assert fe._same_as_goal("зарабатывает на своём боте 100 000 ₽ в месяц", "К 12-й неделе ты зарабатываешь на своём боте")
+    assert not fe._same_as_goal("доводит начатое до конца", "К 12-й неделе ты зарабатываешь на своём боте")
+    sent = []
+
+    class B:
+        async def send_message(self, chat_id, text, reply_markup=None, **kw):
+            sent.append((text, [b.callback_data for r in getattr(reply_markup, "inline_keyboard", []) or [] for b in r]))
+
+    st = {"fe_step": "derail_ask", "fe_data": {"step": "снимать видео", "step_min": "снять одно видео", "minutes": 15,
+                                               "lang": "ru"}}
+    asyncio.run(fe.on_button(B(), 1, st, "drs:others", [], "ru"))
+    text, codes = sent[-1]
+    assert text.startswith("Поняла. В такие дни хватит минимума") and "А минимум сделаешь сегодня?" in text
+    assert codes == ["fe:min:now", "fe:min:later"] and "Договорились" not in text

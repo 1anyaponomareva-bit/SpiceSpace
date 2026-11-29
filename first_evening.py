@@ -93,6 +93,16 @@ T = {
         "dream_q": "Представь, что прошло 12 недель и всё получилось. Как выглядит твой день? Что изменилось?",
         "action_q": "Звучит классно! А чтобы к этому прийти, что ты готова начать делать?",
         "other_q": "Напиши своими словами, о чём речь 🤍 Можно коротко.",
+        "why_identity": (
+            "Записала главное:\n\n"
+            "🤍 Зачем: «{why}». Буду напоминать это в тяжёлые дни.\n"
+            "✨ Через 12 недель ты - та, кто {identity}.\n\n"
+            "Всё так?"
+        ),
+        "fix_why": "Поправлю «зачем»",
+        "fix_identity": "Поправлю, кем стану",
+        "derail_ok": "Поняла. В такие дни хватит минимума, и он засчитывается.",
+        "derail_known": "Ты говорила, что обычно мешает {derail}. В такие дни хватит минимума, и он засчитывается.",
         "why_confirm": (
             "Ты сказала: «{why}». Это твоё «зачем», я буду напоминать его в тяжёлые дни. Оставим так?"
         ),
@@ -225,6 +235,16 @@ T = {
         "dream_q": "Imagine 12 weeks have passed and everything worked out. What does your day look like? What has changed?",
         "action_q": "Sounds great! And to get there, what are you ready to start doing?",
         "other_q": "Tell me in your own words what it's about 🤍 Short is fine.",
+        "why_identity": (
+            "Here's the main thing:\n\n"
+            "🤍 Why: «{why}». I'll remind you of it on hard days.\n"
+            "✨ In 12 weeks you are someone who {identity}.\n\n"
+            "Is that right?"
+        ),
+        "fix_why": "Fix the «why»",
+        "fix_identity": "Fix who I'll be",
+        "derail_ok": "Got it. On those days the minimum is enough, and it counts.",
+        "derail_known": "You said what usually gets in the way is {derail}. On those days the minimum is enough, and it counts.",
         "why_confirm": "You said: «{why}». That's your «why», I'll remind you of it on hard days. Keep it?",
         "why_ask": "And why does this matter to you, right now?",
         "why_write": "Write it the way that's right for you 🤍",
@@ -385,7 +405,7 @@ def _yes_fix(lang: str, step: str, *, yes: str = "yes", fix: str = "fix") -> Inl
 _EXTRACT_SYSTEM = """From the first-evening dialog, take what SHE said. Reply with JSON only:
 {"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."], "tactics": ["...", "..."], "step": "...", "minutes": 0, "freq": "...", "freq_code": "...", "when_code": "...", "when": "..."}
 why: why it matters to her, in her words (trim filler, never make it nicer): her answer to why now if she gave one, else what she said will change for her or how she will feel in her dream ("утром бодрая и нравлюсь себе в зеркале"). Empty only if she said nothing like that.
-identity: the end of the sentence "in 12 weeks you are the one who …", built only from her words about what will be different for her; lower case, no full stop, second person feminine in Russian ("спокойно открывает банковское приложение"). Empty if there is nothing to build it from.
+identity: the end of the sentence "in 12 weeks you are the one who …": what kind of person she becomes by doing this every day: a trait or a way of acting (Clear: identity), lower case, no full stop, second person feminine in Russian ("доводит начатое до конца", "делает своё, даже когда не хочется", "держит слово, данное себе"). Never repeat the goal, its result or numbers (not "зарабатывает 100 000 ₽"), and never repeat her why or her feelings (they are shown next to it). Empty if nothing fits.
 derail: what she said usually gets in the way, in her words, as a noun phrase after "what usually gets in the way is" ("усталость к вечеру"). Empty if she did not say.
 actions: 2-3 short concrete actions she would REPEAT (several times a week), not bans and never one-time tasks (choose, buy, find, sign up, set up a program or an account), built from her goal and her words, each up to 6 words, infinitive in Russian ("заниматься дома", "откладывать с зарплаты"). The first one is the main regular action of the goal card.
 program: if Space promised to make a program or plan for her (or she has none for a key action), what to make, with every detail she gave: the action, where, how often, how long, her focus areas, her level ("домашние тренировки 3 раза в неделю по 30 минут без инвентаря, живот и бёдра, новичок"). Else empty.
@@ -566,14 +586,32 @@ async def start(bot, cid: int, st: dict, model_names: list[str], lang: str) -> N
 
 
 async def _ask_why_confirm(bot, cid, st, lang):
+    data = _data(st)
     st["fe_step"] = "why_confirm"
-    await _send(st, bot, cid, t(lang, "why_confirm", why=_data(st)["why"]),
+    if data.get("identity") and not _same_as_goal(data["identity"], f"{data.get('goal')} {data.get('why')}"):
+        data["idn_shown"] = True  # 29.11.2026: why and who she'll be in one message, not two questions
+        await _send(st, bot, cid, t(lang, "why_identity", why=data["why"], identity=data["identity"]),
+                    _kb([[(t(lang, "yes"), "why:y")], [(t(lang, "fix_why"), "why:n")],
+                         [(t(lang, "fix_identity"), "idn:n")]]))
+        return
+    data["identity"] = ""
+    await _send(st, bot, cid, t(lang, "why_confirm", why=data["why"]),
                 _yes_fix(lang, "why", fix="write_other"))
+
+
+def _same_as_goal(identity: str, goal: object) -> bool:
+    """«та, кто зарабатывает 100 000 ₽» just repeats the goal: not shown (29.11.2026)."""
+    words = [w for w in re.findall(r"\w{4,}", str(identity or "").lower())]
+    if not words:
+        return True
+    low = str(goal or "").lower()
+    same = sum(1 for w in words if w[:5] in low)
+    return same / len(words) >= 0.5 or bool(re.search(r"\d", str(identity or "")))
 
 
 async def _ask_identity(bot, cid, st, lang):
     data = _data(st)
-    if not data.get("identity"):
+    if not data.get("identity") or data.get("idn_shown") or _same_as_goal(data["identity"], f"{data.get('goal')} {data.get('why')}"):
         await _ask_action(bot, cid, st, lang)
         return
     st["fe_step"] = "identity"
@@ -671,10 +709,8 @@ async def _show_smaller(bot, cid, st, lang):
 
 async def _ask_derail(bot, cid, st, lang):
     data = _data(st)
-    if data.get("derail"):
-        st["fe_step"] = "derail_confirm"
-        await _send(st, bot, cid, t(lang, "derail_said", derail=data["derail"], step_min=data["step_min"]),
-                    _yes_fix(lang, "drl"))
+    if data.get("derail"):  # she already said it: no question, a line in the next message
+        await _ask_min_today(bot, cid, st, lang, lead=str(t(lang, "derail_known", derail=data["derail"])))
         return
     st["fe_step"] = "derail_ask"
     await _send(st, bot, cid, t(lang, "derail_hard"), _options_kb(DERAIL, "drs", lang))
@@ -689,7 +725,7 @@ async def _ask_prep(bot, cid, st, lang):
     await _send(st, bot, cid, t(lang, "prep"), _kb(rows))
 
 
-async def _ask_min_today(bot, cid, st, lang):
+async def _ask_min_today(bot, cid, st, lang, lead: str = ""):
     st["fe_step"] = "min_today"
     data = _data(st)
     prep = (data.get("prep") or [""])[0]
@@ -698,6 +734,8 @@ async def _ask_min_today(bot, cid, st, lang):
     text = str(t(lang, "min_today", step_min=data["step_min"]))
     if prep:  # 29.11.2026: a tip, not one more question
         text = str(t(lang, "prep_line", prep=prep)).strip() + "\n\n" + text
+    if lead:
+        text = f"{lead}\n\n{text}"
     await _send(st, bot, cid, text,
                 _kb([[(t(lang, "now"), "min:now"), (t(lang, "tomorrow"), "min:later")]]))
 
@@ -734,6 +772,9 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
         else:
             st["fe_step"] = "why_write"
             await _send(st, bot, cid, t(lang, "why_write"))
+    elif kind == "idn" and step == "why_confirm" and val == "n":  # «Поправлю, кем стану» in the joint message
+        st["fe_step"] = "identity_fix"
+        await _send(st, bot, cid, t(lang, "fix_ask"))
     elif kind == "idn" and step == "identity":
         if val == "y":
             await _ask_action(bot, cid, st, lang)
@@ -782,11 +823,10 @@ async def on_button(bot, cid: int, st: dict, code: str, model_names: list[str], 
             await _send(st, bot, cid, t(lang, "derail_own"))
             return
         data["derail"] = _label(DERAIL, val, lang)
-        st["fe_step"] = "derail_confirm"
-        lead = ""
+        lead = str(t(lang, "derail_ok"))
         if val == "too_much" and smaller(data):  # «Беру слишком много сразу»: make it smaller right away
-            lead = f"{t(lang, 'smaller_done')}\n{versions_text(data, lang)}\n\n"
-        await _send(st, bot, cid, lead + t(lang, "derail_deal", step_min=data["step_min"]), _yes_fix(lang, "drl"))
+            lead = f"{t(lang, 'smaller_done')}\n{versions_text(data, lang)}"
+        await _ask_min_today(bot, cid, st, lang, lead=lead)
     elif kind == "prp" and step == "prep":
         if val == "own":
             st["fe_step"] = "prep_own"
@@ -847,8 +887,7 @@ async def on_text(bot, cid: int, st: dict, raw: str, model_names: list[str], lan
         await _ask_derail(bot, cid, st, lang)
     elif step in ("derail_ask", "derail_own", "derail_confirm"):
         data["derail"] = text
-        st["fe_step"] = "derail_confirm"
-        await _send(st, bot, cid, t(lang, "derail_deal", step_min=data["step_min"]), _yes_fix(lang, "drl"))
+        await _ask_min_today(bot, cid, st, lang, lead=str(t(lang, "derail_ok")))
     elif step in ("prep", "prep_own"):
         data["prep_pick"] = text
         await _ask_min_today(bot, cid, st, lang)
