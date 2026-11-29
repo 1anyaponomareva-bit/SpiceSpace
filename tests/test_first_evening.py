@@ -251,12 +251,12 @@ def test_dream_first_then_goal():
     turns = [{"role": "assistant", "content": fe.t("ru", "spheres")}, {"role": "user", "content": "Здоровье"},
              {"role": "assistant", "content": fe.t("ru", "dream_q")}, {"role": "user", "content": "a"}]
     assert ob.fe_dig_answers(turns) == 1
-    for word in ("DREAM", "weight", "{final_question}", "never ask what stops her"):
+    for word in ("DREAM", "weight", "{final_question}", "never ask what stops her", "Я слышу"):
         assert word in ob.FE_DIG_SYSTEM
 
 
 def test_dig_no_card_too_early():
-    """A card the model sends after one answer is held back: «what matters most» goes instead."""
+    """A card the model sends after one answer is held back: «what are you ready to start doing» instead."""
     import onboarding_flow as ob
     st = {"fe": True, "step": ob.OB_VISION_DIALOG}
     turns = [{"role": "assistant", "content": fe.t("ru", "dream_q")}, {"role": "user", "content": "подтянутое тело"}]
@@ -273,5 +273,5 @@ def test_dig_no_card_too_early():
     ctx = type("C", (), {"bot": mock.AsyncMock()})()
     with mock.patch.object(ob, "_claude_vision_dialog", dialog):
         asyncio.run(ob._fe_dig_turn(ctx, M(), 1, st, turns, fe.t("ru", "dream_q"), ["m"], "ru"))
-    assert sent == [fe.t("ru", "important_q")]
+    assert sent == [fe.t("ru", "action_q")]
     assert st["step"] == ob.OB_VISION_DIALOG
