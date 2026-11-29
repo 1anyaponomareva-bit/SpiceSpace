@@ -4709,8 +4709,11 @@ Do not suggest goals, give no advice, recipes or exercises, never say a goal is 
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
-FE_NEXT_DELAY_S = 120  # the planner, then 2 minutes later the program (or the PDF gift)
-FE_PROGRAM_PAUSE_S = 180  # Anya, 30.11.2026: 3 minutes to read the program before the PDF gift
+FE_NEXT_DELAY_S = 60  # Anya, 30.11.2026: a minute after she opened the planner, the next message
+FE_OPEN_POLL_S = 10  # how often to look whether she opened the planner
+FE_NUDGES = ((300, "planner_nudge1"), (3600, "planner_nudge2"))  # not opened: 5 min, 1 hour
+FE_WAIT_OPEN_MAX_S = 3 * 3600  # never opened in 3 hours: the program and the offer come anyway
+FE_PROGRAM_PAUSE_S = 180  # Anya, 30.11.2026: 3 minutes to read the program before the offer
 FE_MIN_ANSWERS = 3  # the dream, the action and at least one detail come first
 FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "
@@ -4810,11 +4813,13 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
                 profile.update(updated)
         except Exception as e:
             log.warning("first evening flag %s not saved cid=%s: %s", key, cid, e)
-    if data.get("min_done") and data.get("step_min"):
-        try:  # «Сделала» on the minimum: the first mark in the planner
-            db.patch_daily_summary(cid, today, task=str(data["step_min"]), task_completed="partial", completed=False)
-        except Exception as e:
-            log.warning("first evening mark not saved cid=%s: %s", cid, e)
+    # Anya, 30.11.2026: the first evening itself is a done day in the planner
+    day_task = str(data.get("step_min") or "") if data.get("min_done") else ""
+    day_task = day_task or ("Первый вечер: план на 12 недель" if lang.startswith("ru") else "First evening: the 12-week plan")
+    try:
+        db.patch_daily_summary(cid, today, task=day_task, task_completed="true", completed=True)
+    except Exception as e:
+        log.warning("first evening mark not saved cid=%s: %s", cid, e)
 
     plan = fe.plan_text(data, lang)
     histories.setdefault(cid, []).append({"role": "model", "parts": [plan or str(data.get("goal") or "")]})
@@ -4826,10 +4831,18 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
             log.warning("onboarding notify failed cid=%s: %s", cid, e)
 
     webapp_base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
-    await msg.reply_text(
-        fe.gift_text(data, lang),
-        reply_markup=InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]]),
-    )
+    planner_kb = InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]])
+    # Anya, 30.11.2026: the PDF gift and the «Мой планер» button in one message
+    pdf_fn = context.bot_data.get("fe_pdf")
+    sent = False
+    if callable(pdf_fn):
+        try:
+            sent = await pdf_fn(context.bot, cid, profile, lang, caption=str(fe.t(lang, "gift_with_pdf")),
+                                reply_markup=planner_kb)
+        except Exception as e:
+            log.warning("first evening pdf gift failed cid=%s: %s", cid, e)
+    if not sent:
+        await msg.reply_text(fe.gift_text(data, lang), reply_markup=planner_kb)
     model_names = context.bot_data.get("claude_model_names") or []
 
     async def _program() -> bool:
@@ -4858,14 +4871,35 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         except ValueError:
             pass
     fly_fn = context.bot_data.get("fe_fly")
+    opened_fn = context.bot_data.get("fe_opened")
+
+    async def _wait_opened() -> None:
+        """Anya, 30.11.2026: the next message only a minute after she opened her planner;
+        until then gentle nudges with the button. After the last wait it goes on anyway."""
+        if not callable(opened_fn):
+            await asyncio.sleep(FE_NEXT_DELAY_S)
+            return
+        waited = 0
+        nudges = list(FE_NUDGES)
+        while waited < FE_WAIT_OPEN_MAX_S:
+            if opened_fn(cid):
+                await asyncio.sleep(FE_NEXT_DELAY_S)
+                return
+            if nudges and waited >= nudges[0][0]:
+                _, key = nudges.pop(0)
+                try:
+                    await context.bot.send_message(chat_id=cid, text=str(fe.t(lang, key)), reply_markup=planner_kb)
+                except Exception as e:
+                    log.warning("planner nudge failed cid=%s: %s", cid, e)
+            await asyncio.sleep(FE_OPEN_POLL_S)
+            waited += FE_OPEN_POLL_S
 
     async def _next() -> None:
-        # Anya, 30.11.2026: no «как дальше» + «Взлетаем»: a minute to look at the planner, then the PDF
-        # gift and the offer; in the background so her messages meanwhile are answered as usual
-        await asyncio.sleep(FE_NEXT_DELAY_S)
+        # in the background so her messages meanwhile are answered as usual
+        await _wait_opened()
         try:
             if await _program() and FE_PROGRAM_PAUSE_S > 0:
-                await asyncio.sleep(FE_PROGRAM_PAUSE_S)  # time to read the program before the PDF
+                await asyncio.sleep(FE_PROGRAM_PAUSE_S)  # time to read the program before the offer
         except Exception as e:
             log.warning("first evening program failed cid=%s: %s", cid, e)
         try:

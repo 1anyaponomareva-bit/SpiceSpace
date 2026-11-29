@@ -8057,11 +8057,34 @@ async def _fe_fly(bot, cid: int) -> None:
         await _offer()
 
 
+# Anya, 30.11.2026: the next message comes only after she opened her planner (the Mini App asks the API)
+_fe_opened_ids: set[int] = set()
+
+
+def _note_fe_opened(tid: str, profile: dict) -> None:
+    try:
+        cid = int(tid)
+    except (TypeError, ValueError):
+        return
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    if cid in _fe_opened_ids or not flags.get(fe.FLAG):
+        return
+    _fe_opened_ids.add(cid)
+    if not flags.get("fe_opened"):
+        with suppress(Exception):
+            db_store.mark_cycle_flag(cid, "fe_opened", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+def _fe_was_opened(cid: int) -> bool:
+    return int(cid) in _fe_opened_ids
+
+
 FE_OFFER_AFTER_GIFT_S = 300  # Anya, 30.11.2026: 5 minutes with the PDF gift before the offer
 
 
-async def _fe_send_pdf_gift(bot, cid: int, profile: dict, lang: str) -> bool:
-    """Her planner for all 12 weeks, filled from the first evening (Russian template only)."""
+async def _fe_send_pdf_gift(bot, cid: int, profile: dict, lang: str, caption: str = "", reply_markup=None) -> bool:
+    """Her planner for all 12 weeks, filled from the first evening (Russian template only).
+    30.11.2026: sent together with the «Мой планер» button (caption + reply_markup)."""
     import io
     import pdf_planner
 
@@ -8080,7 +8103,7 @@ async def _fe_send_pdf_gift(bot, cid: int, profile: dict, lang: str) -> bool:
         return False
     try:
         await bot.send_document(chat_id=cid, document=io.BytesIO(data), filename=pdf_planner.FILENAME,
-                                caption=fe.t(lang, "gift_pdf"))
+                                caption=caption or fe.t(lang, "gift_pdf"), reply_markup=reply_markup)
     except Exception as e:
         log.warning("pdf planner send failed cid=%s: %s", cid, e)
         return False
@@ -10783,6 +10806,8 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["trial_intro_text"] = trial_intro_text
     telegram_app.bot_data["notify_onboarding_done"] = notify_onboarding_done
     telegram_app.bot_data["fe_fly"] = _fe_fly  # the gift and the offer after the first evening
+    telegram_app.bot_data["fe_pdf"] = _fe_send_pdf_gift  # the PDF gift with the planner button
+    telegram_app.bot_data["fe_opened"] = _fe_was_opened  # she opened the Mini App after the first evening
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
     telegram_app.bot_data["after_weekly_goal_saved"] = _after_weekly_goal_saved
@@ -11888,6 +11913,7 @@ def get_profile(
         raise HTTPException(status_code=404, detail="profile not found")
     user_profiles.pop(tid, None)
     user_profiles[tid] = profile
+    _note_fe_opened(tid, profile)
     summaries = db_store.list_daily_summaries(tid)
 
     user_obj = _validate_init_data(_extract_init_data(request))
@@ -12488,6 +12514,7 @@ def planner_endpoint(
     profile = _resolve_user_profile(tid)
     if not isinstance(profile, dict):
         raise HTTPException(status_code=404, detail="profile not found")
+    _note_fe_opened(tid, profile)
     return _planner_payload(tid, profile)
 
 

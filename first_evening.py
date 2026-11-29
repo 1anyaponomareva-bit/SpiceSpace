@@ -159,6 +159,17 @@ T = {
         "when_default": "утром",
         "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Загляни, он ждёт тебя по кнопке ниже.",
         "program_intro": "Как обещала, твоя программа 💪 Она есть и в планере.",
+        # Anya, 30.11.2026: the planner and the PDF gift in one message; nudges until she opens the planner
+        "gift_with_pdf": (
+            "А вот и подарок 🎁\n\n"
+            "Я заполнила для тебя планер на все 12 недель - он в файле: твоя цель, твоё «зачем» и план первой "
+            "недели уже там. Его можно распечатать и повесить на видное место или заполнять прямо в телефоне. "
+            "Покажи его одному близкому человеку: когда кто-то знает про твою цель, держаться легче.\n\n"
+            "А по кнопке ниже - твой планер в приложении: там ты будешь отмечать каждый день. "
+            "Первый день уже отмечен 🤍"
+        ),
+        "planner_nudge1": "Загляни в свой планер 🤍 Там уже отмечен твой первый день.",
+        "planner_nudge2": "Твой планер ждёт тебя. Открой, когда будет минутка - там всё, о чём мы договорились 🤍",
         "plan_goal": "🎯 Цель: {goal}",
         "plan_step": "👣 Шаг: {step}, {minutes} минут, {freq}",
         "plan_plan": "👣 План: {plan}",
@@ -308,6 +319,13 @@ T = {
         "when_default": "in the morning",
         "gift": "I've put together your planner for this week - everything we agreed on is there. Take a look, it's behind the button below.",
         "program_intro": "As promised, here is your program 💪 It's in your planner too.",
+        "gift_with_pdf": (
+            "Here's a gift 🎁\n\nI've filled in a planner for all 12 weeks for you - it's in the file. "
+            "And behind the button below is your planner in the app: that's where you'll mark every day. "
+            "Day one is already marked 🤍"
+        ),
+        "planner_nudge1": "Take a look at your planner 🤍 Your first day is already marked there.",
+        "planner_nudge2": "Your planner is waiting for you. Open it when you have a minute - everything we agreed on is there 🤍",
         "plan_goal": "🎯 Goal: {goal}",
         "plan_step": "👣 Step: {step}, {minutes} minutes, {freq}",
         "plan_plan": "👣 Plan: {plan}",
