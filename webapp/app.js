@@ -299,7 +299,7 @@
     const tabHome = document.querySelector('.tab-bar__btn[data-tab="home"]');
     const tabCal = document.querySelector('.tab-bar__btn[data-tab="calendar"]');
     if (tabHome) tabHome.textContent = `🏠 ${t('tab_home')}`;
-    if (tabCal) tabCal.textContent = `📅 ${t('tab_progress')}`;
+    if (tabCal) tabCal.textContent = `📒 ${t('tab_progress')}`;
 
     setText('#edit-name-heading', 'edit_name_title');
     const nameInput = document.getElementById('edit-name-input');
@@ -903,6 +903,7 @@
       cal.hidden = tab !== 'calendar';
     }
     if (tab === 'calendar') {
+      loadPlanner();
       fetchCalendar().then((data) => {
         if (data) {
           calendarData = data;
@@ -979,6 +980,143 @@
       );
     }
     host.innerHTML = rows.join('');
+  }
+
+  // «Мой планер» (Anya, 29.11.2026): the week page the bot fills in; marks today and yesterday.
+  let plannerData = null;
+  let plannerWeek = 0;
+  let plannerBusy = false;
+
+  async function loadPlanner() {
+    try {
+      const resp = await apiFetch('/api/planner');
+      if (!resp.ok) return;
+      plannerData = await resp.json();
+      plannerWeek = Number(plannerData.current_week || 1);
+      renderPlanner();
+    } catch (e) {
+      console.error('planner load failed:', e);
+    }
+  }
+
+  function plannerDate(iso) {
+    const d = new Date(`${iso}T12:00:00`);
+    try {
+      return d.toLocaleDateString(window.userLang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short' });
+    } catch (_) {
+      return iso;
+    }
+  }
+
+  function plField(key, value) {
+    if (!value) return '';
+    return `<div class="pl-field"><p class="pl-label">${escapeHtml(t(key))}</p><p class="pl-value">${escapeHtml(value)}</p></div>`;
+  }
+
+  function renderPlanner() {
+    const host = document.getElementById('planner');
+    if (!host || !plannerData) return;
+    const weeks = Array.isArray(plannerData.weeks) ? plannerData.weeks : [];
+    const wk = weeks.find((w) => Number(w.n) === plannerWeek) || weeks[weeks.length - 1];
+    if (!wk) {
+      host.innerHTML = '';
+      return;
+    }
+    const n = Number(wk.n);
+    const nav =
+      `<div class="pl-nav">` +
+      `<button type="button" class="pl-arrow" data-pl-week="${n - 1}" aria-label="${escapeHtml(t('pl_prev'))}"${n <= 1 ? ' disabled' : ''}>‹</button>` +
+      `<button type="button" class="pl-arrow" data-pl-week="${n + 1}" aria-label="${escapeHtml(t('pl_next'))}"${n >= weeks.length ? ' disabled' : ''}>›</button>` +
+      `</div>`;
+    let html =
+      `<div class="pl-head"><h2 class="pl-title">${escapeHtml(t('week_label'))} ${n}</h2>` +
+      `<span class="pl-pill">${n} ${escapeHtml(t('pl_of'))}</span></div>` +
+      `<div class="pl-sub"><span class="pl-dates">${escapeHtml(plannerDate(wk.start))} - ${escapeHtml(plannerDate(wk.end))}</span>${weeks.length > 1 ? nav : ''}</div>`;
+    if (wk.locked) {
+      html +=
+        `<div class="pl-locked"><p>${escapeHtml(t('pl_locked'))}</p>` +
+        `<button type="button" class="pl-locked__btn" id="pl-subscribe">${escapeHtml(t('pl_locked_btn'))}</button></div>`;
+      host.innerHTML = html;
+      return;
+    }
+    html += plField('pl_goal12', plannerData.goal);
+    html += plField('pl_why', plannerData.why);
+    html += plField('pl_identity', plannerData.identity);
+    html += plField('pl_week_goal', wk.goal);
+    html += plField('pl_step', wk.step);
+    html += plField('pl_step_min', wk.step_min);
+    html += plField('pl_when', [wk.when, wk.weekdays].filter(Boolean).join(', '));
+    html += plField('pl_derail', wk.derail);
+    const marks = [['done', 'pl_done'], ['min', 'pl_min'], ['pause', 'pl_pause']];
+    const rows = (wk.days || []).map((d) => {
+      const chips = d.can_mark
+        ? marks.map(([m, key]) =>
+          `<button type="button" class="pl-chip pl-chip--${m}${d.mark === m ? ' pl-chip--on' : ''}" data-pl-date="${escapeHtml(d.date)}" data-pl-mark="${m}" aria-pressed="${d.mark === m}">${escapeHtml(t(key))}</button>`
+        ).join('')
+        : (d.mark ? `<span class="pl-chip pl-chip--${d.mark} pl-chip--on pl-chip--static">${escapeHtml(t(`pl_${d.mark}`))}</span>` : '');
+      return (
+        `<div class="pl-day${d.today ? ' pl-day--today' : ''}${d.future ? ' pl-day--future' : ''}">` +
+        `<div class="pl-dow"><b>${escapeHtml(d.dow)}</b><span>${escapeHtml(plannerDate(d.date).split(' ')[0])}</span></div>` +
+        `<div class="pl-day__body"><p class="pl-task">${escapeHtml(d.task || '')}</p>` +
+        (chips ? `<div class="pl-chips">${chips}</div>` : '') +
+        `</div></div>`
+      );
+    }).join('');
+    html += `<p class="pl-label pl-label--days">${escapeHtml(t('pl_days'))}</p><div class="pl-days">${rows}</div>`;
+    const res = wk.result || {};
+    html += `<div class="pl-result"><h3 class="pl-result__title">${escapeHtml(t('pl_result'))}</h3>`;
+    if (res.good || res.hard) {
+      html += plField('pl_good', res.good) + plField('pl_hard', res.hard);
+    } else {
+      html += `<p class="pl-muted">${escapeHtml(t('pl_result_wait'))}</p>`;
+    }
+    html += `</div>`;
+    host.innerHTML = html;
+  }
+
+  async function markPlannerDay(day, mark) {
+    if (plannerBusy) return;
+    plannerBusy = true;
+    haptic('light');
+    try {
+      const resp = await apiFetch('/api/planner/mark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: day, mark }),
+      });
+      if (!resp.ok) throw new Error(`mark ${resp.status}`);
+      const keep = plannerWeek;
+      plannerData = await resp.json();
+      plannerWeek = keep;
+      renderPlanner();
+      if (mark === 'done') hapticSuccess();
+      if (profile && day === localISODate()) {
+        profile.task_completed = { done: 'true', min: 'partial', pause: 'false' }[mark];
+      }
+      fetchCalendar().then((data) => { if (data) renderCalendar(data); });
+    } catch (e) {
+      console.error('planner mark failed:', e);
+      alert(t('pl_mark_failed'));
+    } finally {
+      plannerBusy = false;
+    }
+  }
+
+  function bindPlanner() {
+    document.getElementById('planner')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-pl-mark]');
+      if (chip) {
+        markPlannerDay(chip.getAttribute('data-pl-date'), chip.getAttribute('data-pl-mark'));
+        return;
+      }
+      const arrow = e.target.closest('[data-pl-week]');
+      if (arrow && !arrow.disabled) {
+        plannerWeek = Number(arrow.getAttribute('data-pl-week'));
+        renderPlanner();
+        return;
+      }
+      if (e.target.closest('#pl-subscribe')) openSubscriptionScreen();
+    });
   }
 
   async function fetchCalendar() {
@@ -1685,6 +1823,7 @@
         if (tab) switchTab(tab);
       });
     });
+    bindPlanner();
 
     document.getElementById('task-list')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('.task-check');
@@ -1801,6 +1940,7 @@
 
     applyLanguageFromProfile(profile);
     showMain();
+    if (new URLSearchParams(window.location.search).get('tab') === 'planner') switchTab('calendar');
     const streakP = markStreakOnOpen();
     checkMilestone();
     tasks = await tasksP;
@@ -1829,6 +1969,7 @@
       renderTimes(profile);
       paintMainScreenTimes(profileMorningTime(profile), profileEveningTime(profile));
       if (typeof renderCalendar === 'function') renderCalendar(calendarData);
+      renderPlanner();
     });
   }
 

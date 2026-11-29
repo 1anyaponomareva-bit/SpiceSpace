@@ -45,6 +45,7 @@ import meta_stats
 import threads_publisher
 import onboarding_flow as ob
 import safety
+import planner
 import trial
 import tz_guess
 import ed_guard
@@ -5480,6 +5481,11 @@ async def _deliver_weekly_recap_evening(
     if db_store.cycle_flag_sent(profile, weekly_sent_key):
         return False
     week_number = max(1, days_since_start // 7 + 1)
+    with suppress(Exception):
+        # «Мой планер»: what this week was about stays on its page after the goal changes
+        snap = db_store.mark_cycle_flag(cid, planner.snapshot_key(week_number), planner.snapshot(profile))
+        if isinstance(snap, dict):
+            profile = snap
     try:
         await _generate_weekly_summary_async(cid, profile, model_chain)
         recap = await _generate_weekly_recap_message(
@@ -7114,6 +7120,16 @@ async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await update.message.reply_text(
         ob.ob_text("app_progress_hint", lang),
         reply_markup=_webapp_keyboard(cid, lang, chart=True),
+    )
+
+
+async def cmd_planner(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    cid = update.effective_chat.id
+    prof = user_profiles.get(str(cid)) or db_store.get_profile(cid)
+    lang = _user_lang(prof if isinstance(prof, dict) else None, update)
+    await update.message.reply_text(
+        ob.ob_text("planner_hint", lang),
+        reply_markup=InlineKeyboardMarkup([[ob.planner_button(_mini_app_url(), cid, lang)]]),
     )
 
 
@@ -10356,6 +10372,7 @@ def _register_telegram_handlers(app_: Application) -> None:
     )
     app_.add_handler(CommandHandler("start", cmd_start))
     app_.add_handler(CommandHandler("app", app_command))
+    app_.add_handler(CommandHandler(["planner", "planer"], cmd_planner))
     app_.add_handler(CommandHandler("stop", cmd_stop))
     app_.add_handler(CommandHandler("reset", cmd_reset))
     app_.add_handler(CommandHandler("reonboard", cmd_reonboard))
@@ -12163,6 +12180,94 @@ def calendar_endpoint(
         "weekly_score": weekly_score,
         "days": days,
     }
+
+
+def _planner_paid(profile: dict, today: date) -> bool:
+    if not SUBSCRIPTIONS_ENABLED:
+        return True
+    return _profile_is_premium_active(profile, today) or _profile_in_trial(profile, today)
+
+
+def _planner_payload(tid: str, profile: dict) -> dict:
+    start = _profile_cycle_start(profile, tid)
+    today = _profile_local_date(profile)
+    weekly = str(profile.get("weekly_goal") or "").strip()
+    days: dict[str, dict] = {}
+    for r in db_store.list_daily_summaries(tid):
+        d = str(r.get("date") or "")[:10]
+        if not d:
+            continue
+        raw = db_store.normalize_task_completed(r.get("task_completed"))
+        days[d] = {
+            "task": _sanitize_today_task(str(r.get("task") or ""), weekly_goal=weekly),
+            "mark": raw or _effective_task_completed_from_row(r),
+        }
+    try:
+        summaries = db_store.load_cycle_weekly_summaries(tid, start.isoformat())
+    except Exception as e:
+        log.warning("planner weekly summaries uid=%s: %s", tid, e)
+        summaries = []
+    return planner.build(
+        profile,
+        start=start,
+        today=today,
+        days=days,
+        week_summaries=summaries,
+        paid=_planner_paid(profile, today),
+        lang=ui_lang(profile),
+    )
+
+
+@app.get("/api/planner")
+def planner_endpoint(
+    request: Request,
+    telegram_id: str | None = Query(default=None, min_length=1, max_length=32),
+) -> dict:
+    tid = _auth_telegram_id(request, telegram_id)
+    profile = _resolve_user_profile(tid)
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=404, detail="profile not found")
+    return _planner_payload(tid, profile)
+
+
+@app.post("/api/planner/mark")
+def planner_mark_endpoint(
+    request: Request,
+    telegram_id: str | None = Query(default=None, min_length=1, max_length=32),
+    body: dict | None = Body(default=None),
+) -> dict:
+    """A mark on the planner: done / minimum / pause, today or yesterday."""
+    tid = _auth_telegram_id(request, telegram_id)
+    profile = _resolve_user_profile(tid)
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=404, detail="profile not found")
+    body = body if isinstance(body, dict) else {}
+    tc = planner.MARKS.get(str(body.get("mark") or ""))
+    try:
+        day = date.fromisoformat(str(body.get("date") or "")[:10])
+    except ValueError:
+        day = None
+    start = _profile_cycle_start(profile, tid)
+    today = _profile_local_date(profile)
+    if tc is None or day is None or not planner.mark_allowed(start, today, day):
+        raise HTTPException(status_code=400, detail="invalid mark")
+    if planner.week_of(start, day) > 1 and not _planner_paid(profile, today):
+        raise HTTPException(status_code=403, detail="week locked")
+    if day == today:
+        _apply_task_outcome_to_profile(int(tid), profile, tc, telegram_id=tid)
+    else:
+        db_store.patch_daily_summary(int(tid), day, task_completed=tc, completed=tc == "true")
+        profile["weekly_score"] = _compute_weekly_score(profile, tid)
+        profile["week_scores"] = _week_scores_array(profile, tid)
+        db_store.update_profile(
+            int(tid),
+            {
+                "weekly_score": int(profile.get("weekly_score") or 0),
+                "week_scores": profile.get("week_scores") or [0] * 12,
+            },
+        )
+        user_profiles[tid] = profile
+    return _planner_payload(tid, profile)
 
 
 @app.post("/api/mark-day")

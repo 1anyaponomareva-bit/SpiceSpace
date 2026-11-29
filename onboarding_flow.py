@@ -625,6 +625,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "new_week_morning_resume": "Доброе утро 💚 Вчера мы не договорили про цель на новую неделю.",
     "default_goal": "твоя цель",
     "open_spicespace_btn": "Открыть SpiceSpace",
+    "planner_btn": "📒 Открыть мой планер",
+    "planner_hint": "Твой планер на эту неделю 👇",
     "app_progress_hint": "Твой прогресс 👇",
     "time_update_miniapp": (
         "Зайди в мини апп — там кнопка ✏️ Изменить рядом со временем. "
@@ -860,6 +862,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "new_week_morning_resume": "Good morning 💚 Yesterday we didn't finish setting your goal for the new week.",
     "default_goal": "your goal",
     "open_spicespace_btn": "Open SpiceSpace",
+    "planner_btn": "📒 Open my planner",
+    "planner_hint": "Your planner for this week 👇",
     "app_progress_hint": "Your progress 👇",
     "time_update_miniapp": (
         "Open the mini app — tap ✏️ Edit next to your message times. "
@@ -940,6 +944,12 @@ def open_spicespace_button_label(lang: str = "en", *, prefix: str = "") -> str:
         return s("onboarding_done_btn", lang)
     label = s("open_spicespace_btn", lang)
     return f"{prefix}{label}" if prefix else label
+
+
+def planner_button(base: str, cid: int, lang: str = "en") -> InlineKeyboardButton:
+    """«Мой планер» (Anya, 29.11.2026): the Mini App opened right on the planner."""
+    url = f"{mini_app_webapp_url(base, cid, lang)}&tab=planner"
+    return InlineKeyboardButton(s("planner_btn", lang), web_app=WebAppInfo(url=url))
 
 
 def _mini_app_root_needs_webapp_suffix(root: str) -> bool:
@@ -3818,7 +3828,8 @@ async def _complete_onboarding(
                     open_spicespace_button_label(lang, prefix="✦ "),
                     web_app=WebAppInfo(url=webapp_url),
                 )
-            ]
+            ],
+            [planner_button(webapp_base, cid, lang)],
         ]
     )
     # The live message is written while the first two are on their way.
