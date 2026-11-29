@@ -97,10 +97,8 @@ class Steps(unittest.TestCase):
 
         with mock.patch.object(fe, "_ask_model", model):
             run(fe.start(self.bot, 1, self.st, ["m"], "ru"))
-            self.assertEqual(self.bot.sent[-1][0], fe.t("ru", "why_ask"))
-            self.assertIn("«чтобы не бояться»", self.say("чтобы не бояться")[0])
-            text, _ = self.tap("why:y")  # no identity from her words: straight to the action
-            self.assertEqual(text, fe.t("ru", "action"))
+            # 29.11.2026: no «why» and no identity from her words: no new question, straight to the action
+            self.assertEqual(self.bot.sent[-1][0], fe.t("ru", "action"))
             self.say("вести таблицу")
             self.say("в 7:30 утра")
             self.tap("frq:daily")

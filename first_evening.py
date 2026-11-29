@@ -358,7 +358,7 @@ def _yes_fix(lang: str, step: str, *, yes: str = "yes", fix: str = "fix") -> Inl
 
 _EXTRACT_SYSTEM = """From the first-evening dialog, take what SHE said. Reply with JSON only:
 {"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."], "tactics": ["...", "..."], "step": "...", "minutes": 0, "freq": "...", "freq_code": "...", "when_code": "...", "when": "..."}
-why: her own answer to why it matters to her now, in her words (trim filler, never make it nicer). Empty if she did not say.
+why: why it matters to her, in her words (trim filler, never make it nicer): her answer to why now if she gave one, else what she said will change for her or how she will feel in her dream ("утром бодрая и нравлюсь себе в зеркале"). Empty only if she said nothing like that.
 identity: the end of the sentence "in 12 weeks you are the one who …", built only from her words about what will be different for her; lower case, no full stop, second person feminine in Russian ("спокойно открывает банковское приложение"). Empty if there is nothing to build it from.
 derail: what she said usually gets in the way, in her words, as a noun phrase after "what usually gets in the way is" ("усталость к вечеру"). Empty if she did not say.
 actions: 2-3 short concrete actions she would REPEAT (several times a week), not bans and never one-time tasks (choose, buy, find, sign up, set up a program or an account), built from her goal and her words, each up to 6 words, infinitive in Russian ("заниматься дома", "откладывать с зарплаты"). The first one is the main regular action of the goal card.
@@ -529,9 +529,8 @@ async def start(bot, cid: int, st: dict, model_names: list[str], lang: str) -> N
     data.update(await extract(st, model_names))
     if data.get("why"):
         await _ask_why_confirm(bot, cid, st, lang)
-    else:
-        st["fe_step"] = "why_ask"
-        await _send(st, bot, cid, t(lang, "why_ask"))
+    else:  # Anya, 29.11.2026: no new «why» question after the goal is confirmed
+        await _ask_identity(bot, cid, st, lang)
 
 
 async def _ask_why_confirm(bot, cid, st, lang):
