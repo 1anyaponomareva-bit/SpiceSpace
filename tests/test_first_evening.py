@@ -55,12 +55,13 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.st["step"], ob.OB_FE)
         text, data = self.bot.sent[-1]
         self.assertEqual(len(self.bot.sent), 1)  # one message, not four questions
-        for part in ("🎯 Цель", "К 12-й неделе у тебя подушка 30 000 ₽", "👣 План на неделю", "записывать траты",
+        self.assertNotIn("🎯", text)  # 30.11.2026: the goal is not repeated after the card
+        for part in ("👣 План на неделю", "записывать траты",
                      "🌙 В тяжёлый день", "записать одну трату", "🤍 Зачем", "хочу спокойно жить", "Всё так?"):
             self.assertIn(part, text)
         self.assertEqual(data, ["fe:sum:y", "fe:sum:n"])
         text, data = self.tap("sum:y")
-        self.assertIn("А минимум сделаешь сегодня? Это 2 минуты: записать одну трату", text)
+        self.assertIn("А минимум сделаешь сегодня? записать одну трату", text)
         self.assertEqual(data, ["fe:min:now", "fe:min:later"])
         self.tap("min:now")
         self.tap("min:did")
@@ -341,7 +342,7 @@ def test_offer_by_the_books():
     """29.11.2026: her own goal and why, no «everyone quits» as a norm, cancel any time, the price reason."""
     text = fe.offer_text(True, "ru", goal="К 12-й неделе ты бегаешь.\n\nПодходит такая цель?", why="хочу силы",
                          cheaper=True)
-    assert "🎯 К 12-й неделе ты бегаешь." in text and "Зачем: хочу силы" in text
+    assert "К 12-й неделе ты бегаешь" not in text  # 30.11.2026: the goal is not repeated in the offer
     assert "Подходит такая цель" not in text and "Обычно всё заканчивается" not in text
     assert "Отменить можно в любой момент" in text and "дешевле, чем 3 раза по месяцу" in text
     assert "85%" in fe.T["ru"]["next"] and "1 до 10" not in fe.T["ru"]["next"]

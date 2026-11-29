@@ -152,7 +152,7 @@ T = {
         "prep_own": "Своё ✍️",
         "prep_none": "Тут нечего готовить",
         "prep_own_ask": "Напиши, что подготовишь 🤍",
-        "min_today": "А минимум сделаешь сегодня? Это 2 минуты: {step_min}",
+        "min_today": "А минимум сделаешь сегодня? {step_min}",
         "min_now_wait": "Давай! Нажми, когда сделаешь 👇",
         "min_done": "Первая отметка в твоём планере 🤍",
         "min_tomorrow": "Хорошо. Завтра {when} я напомню.",
@@ -301,7 +301,7 @@ T = {
         "prep_own": "My own ✍️",
         "prep_none": "Nothing to prepare",
         "prep_own_ask": "Write what you'll get ready 🤍",
-        "min_today": "And will you do the minimum today? It's 2 minutes: {step_min}",
+        "min_today": "And will you do the minimum today? {step_min}",
         "min_now_wait": "Go! Tap when it's done 👇",
         "min_done": "The first mark in your planner 🤍",
         "min_tomorrow": "Okay. Tomorrow {when} I'll remind you.",
@@ -655,7 +655,8 @@ def summary_body(data: dict, lang: str) -> str:
         unit = "минут" if _ru(lang) else "minutes"
         plan = f"• {data.get('step')}, {data.get('minutes') or 15} {unit}" + (
             f", {str(data.get('freq')).lower()}" if data.get("freq") else "")
-    parts = [str(t(lang, "sum_goal", goal=goal)), str(t(lang, "sum_plan", plan=plan))]
+    # 30.11.2026: the goal was just confirmed on the card: not repeated here
+    parts = [str(t(lang, "sum_plan", plan=plan))]
     if data.get("step_min"):
         parts.append(str(t(lang, "sum_min", step_min=data["step_min"])))
     if data.get("why"):
@@ -1093,9 +1094,7 @@ def offer_text(min_done: bool, lang: str, goal: str = "", why: str = "", cheaper
     first = t(lang, "offer_first_done" if min_done else "offer_first_tomorrow")
     goal = re.sub(r"\s*(Подходит такая цель\?|Does this goal [^?]*\?)\s*$", "", _clean(goal, 400))
     why = _clean(why, 200)
-    mine = ""
-    if goal and _ru(lang):
-        mine = t(lang, "offer_mine", goal=goal, why=why) if why else t(lang, "offer_mine_goal", goal=goal)
+    mine = ""  # 30.11.2026: the goal was in too many messages; the offer does not repeat it
     extra = t(lang, "offer_cheaper") if cheaper and _ru(lang) else ""
     text = str(t(lang, "offer", first=first, mine=mine, cheaper=extra))
     return text
