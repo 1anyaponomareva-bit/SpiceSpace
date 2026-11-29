@@ -314,3 +314,20 @@ def test_one_goal_several_actions():
     assert fe.smaller(data) and not fe.is_plan(data) and data["step"].startswith("заниматься дома")
     import onboarding_flow as ob
     assert "never split them" in ob.FE_DIG_SYSTEM
+
+
+def test_space_makes_the_program():
+    """Anya, 29.11.2026: no «go and find a program»: Space makes it and it sits in the planner."""
+    import onboarding_flow as ob
+    import planner
+    assert "never send her to look for one" in ob.FE_DIG_SYSTEM
+    assert "program" in planner.FIELDS
+    assert asyncio.run(fe.program({"goal": "x"}, [], "ru")) == ""
+
+    async def fake(system, prompt, models, feature, max_tokens=350):
+        assert feature == "onb_fe_program" and "живот" in prompt
+        return {"program": "Разминка 2 минуты\nЯгодичный мостик - 15 раз × 3"}
+
+    with mock.patch.object(fe, "_ask_model", fake):
+        out = asyncio.run(fe.program({"goal": "x", "program_need": "дома, живот"}, ["m"], "ru"))
+    assert "мостик" in out

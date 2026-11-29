@@ -135,6 +135,7 @@ T = {
         "min_tomorrow": "Хорошо. Завтра {when} я напомню.",
         "when_default": "в твоё время",
         "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Это мой подарок, он твой.",
+        "program_intro": "Как обещала, твоя программа 💪 Она есть и в планере.",
         "plan_goal": "🎯 Цель: {goal}",
         "plan_step": "👣 Шаг: {step}, {minutes} минут, {freq}",
         "plan_plan": "👣 План: {plan}",
@@ -242,6 +243,7 @@ T = {
         "min_tomorrow": "Okay. Tomorrow {when} I'll remind you.",
         "when_default": "at your time",
         "gift": "I've put together your planner for this week - everything we agreed on is there. It's my gift, it's yours.",
+        "program_intro": "As promised, here is your program 💪 It's in your planner too.",
         "plan_goal": "🎯 Goal: {goal}",
         "plan_step": "👣 Step: {step}, {minutes} minutes, {freq}",
         "plan_plan": "👣 Plan: {plan}",
@@ -360,6 +362,7 @@ why: her own answer to why it matters to her now, in her words (trim filler, nev
 identity: the end of the sentence "in 12 weeks you are the one who …", built only from her words about what will be different for her; lower case, no full stop, second person feminine in Russian ("спокойно открывает банковское приложение"). Empty if there is nothing to build it from.
 derail: what she said usually gets in the way, in her words, as a noun phrase after "what usually gets in the way is" ("усталость к вечеру"). Empty if she did not say.
 actions: 2-3 short concrete actions she would REPEAT (several times a week), not bans and never one-time tasks (choose, buy, find, sign up, set up a program or an account), built from her goal and her words, each up to 6 words, infinitive in Russian ("заниматься дома", "откладывать с зарплаты"). The first one is the main regular action of the goal card.
+program: if Space promised to make a program or plan for her (or she has none for a key action), what to make, with every detail she gave: the action, where, how often, how long, her focus areas, her level ("домашние тренировки 3 раза в неделю по 30 минут без инвентаря, живот и бёдра, новичок"). Else empty.
 tactics: every regular action of the goal card with its details, as she agreed, infinitive, up to 10 words each ("заниматься дома 3 раза в неделю по 30 минут", "делать массаж от целлюлита через день", "есть меньше сладкого"). Up to 4, the main one first. Never one-time tasks.
 step: the main regular action of the goal card, infinitive, without numbers, up to 7 words ("заниматься в зале по программе"). Empty if the card has no regular action.
 minutes: minutes for one time if the card or she named them (an hour = 60), else 0.
@@ -391,14 +394,14 @@ def _clean(v: object, limit: int = 300) -> str:
     return " ".join(str(v or "").split()).strip(" .«»\"")[:limit]
 
 
-async def _ask_model(system: str, prompt: str, model_names: list[str], feature: str) -> dict:
+async def _ask_model(system: str, prompt: str, model_names: list[str], feature: str, max_tokens: int = 350) -> dict:
     from onboarding_flow import generate_json_reply
 
     def call() -> dict:
         for mid in model_names or []:
             try:
                 text, _ = generate_json_reply(
-                    mid, [{"role": "user", "content": prompt}], system=system, max_tokens=350, feature=feature
+                    mid, [{"role": "user", "content": prompt}], system=system, max_tokens=max_tokens, feature=feature
                 )
                 out = _json(text)
                 if out:
@@ -431,6 +434,9 @@ async def extract(st: dict, model_names: list[str]) -> dict:
         "actions": actions,
     }
     # 29.11.2026: the goal talk already settled the action, how often and how long: not asked twice
+    program = _clean(out.get("program"), 300)
+    if program:
+        res["program_need"] = program
     tactics = [_clean(x, 120) for x in (out.get("tactics") or []) if _clean(x, 120)][:4]
     if len(tactics) >= 2:  # one goal, several actions: Space leads the whole plan
         res["tactics"] = tactics
@@ -453,6 +459,26 @@ async def extract(st: dict, model_names: list[str]) -> dict:
         res["when_code"] = when_code
         res["when"] = _clean(out.get("when"), 80) or when_code
     return res
+
+
+_PROGRAM_SYSTEM = """You are Space. Make the program you promised her, ready to use from tomorrow, so she does not have to look for anything. Reply with JSON only: {"program": "..."}
+The program is a Telegram message in her language, plain text, no markdown, no headings with #, short lines, a few emoji as markers are fine. Up to 1100 characters.
+For workouts: a 2-minute warm-up, then 5-7 concrete exercises that work best for her focus areas, each with reps or seconds and sets (for example "ягодичный мостик - 15 раз × 3"), for her level and place (home without equipment unless she said otherwise), how long it takes, and how to make it a bit harder at weeks 5 and 9. Popular safe exercises only.
+For learning or work: what to do each session for weeks 1-4, 5-8, 9-12, with free kinds of resources (no links, no brand names).
+For money: a simple scheme step by step.
+No diets, calorie counting, weight or body numbers, no medical promises. For workouts end with one short line: if something hurts or there are health issues, check with a doctor first.
+Use only what she said; where she said nothing, choose the simplest safe option."""
+
+
+async def program(data: dict, model_names: list[str], lang: str) -> str:
+    """The program Space promised in the goal talk (empty when none is needed)."""
+    need = _clean(data.get("program_need"), 300)
+    if not need:
+        return ""
+    prompt = f"Language: {'Russian' if _ru(lang) else 'English'}\nGoal: {data.get('goal')}\nWhat to make: {need}"
+    out = await _ask_model(_PROGRAM_SYSTEM, prompt, model_names, "onb_fe_program", max_tokens=1200)
+    text = str(out.get("program") or "").strip()
+    return text[:1500]
 
 
 async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:

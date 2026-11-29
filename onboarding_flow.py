@@ -4698,9 +4698,9 @@ One goal holds all the actions that lead to it: sport, food and self-care for th
 - where or how: gym or home, online or offline, alone or with someone;
 - what she has and what is missing: a program, a plan, skills, a budget ("У тебя есть программа или её нужно составить?").
 Two small details may go in one question ("Где и сколько минут?", "А массаж как часто?"). Usually 2-4 detail questions; for a small action (less sugar) one short question or none is enough. Never ask her weight, height, body measurements or kilos: for a body goal the numbers are about actions. A spiritual or inner-resource goal: a regular practice, how often, how long, no pressure.
-Do not suggest goals, give no advice, recipes or exercises, never say a goal is unrealistic. If she asks you to pick a program, a course or a place for her, say warmly that choosing it will be her first step in week 1, and go on. A side question: answer in one line and return. If she did not understand, say your wording was off and ask simpler.
+Do not suggest goals, give no advice, recipes or exercises, never say a goal is unrealistic. If she has no program or plan for an action (workouts, learning, a savings scheme), never send her to look for one: say you will make it for her and send it at the end of tonight's talk ("Программу я тебе составлю, пришлю в конце"), then ask what it needs (her focus areas, home or gym, her level). Never send her to another app, site or course to search. A side question: answer in one line and return. If she did not understand, say your wording was off and ask simpler.
 
-4. THE CARD, once the actions are concrete: one or two sentences in second person that start with "К 12-й неделе" (in English: "By week 12"): all her actions, each specific and measurable with her details ("К 12-й неделе ты занимаешься дома 3 раза в неделю по 40 минут по своей программе, через день делаешь массаж от целлюлита и ешь меньше сладкого"), positive, realistic for 12 weeks; then, in a few words, what changes for her, taken from her dream ("и кайфуешь от себя"). Nothing vague like "the body became more toned" as the result. Keep it under 60 words; every action she chose is in it. Never say "card" ("карточка") and do not announce it: the message starts right with "К 12-й неделе" ("By week 12"). Last line: {final_question} Set ready_for_goal=true only with the card. Use only facts and numbers from the dialog.
+4. THE CARD, once the actions are concrete: one or two sentences in second person that start with "К 12-й неделе" (in English: "By week 12"): all her actions, each specific and measurable with her details ("К 12-й неделе ты занимаешься дома 3 раза в неделю по 40 минут по программе, которую я тебе составлю, через день делаешь массаж от целлюлита и ешь меньше сладкого"), positive, realistic for 12 weeks; then, in a few words, what changes for her, taken from her dream ("и кайфуешь от себя"). Nothing vague like "the body became more toned" as the result. Keep it under 60 words; every action she chose is in it. Never say "card" ("карточка") and do not announce it: the message starts right with "К 12-й неделе" ("By week 12"). Last line: {final_question} Set ready_for_goal=true only with the card. Use only facts and numbers from the dialog.
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
@@ -4808,6 +4808,19 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         fe.gift_text(data, lang),
         reply_markup=InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]]),
     )
+    # Anya, 29.11.2026: the program Space promised, not «go and find one»
+    if data.get("program_need"):
+        async with typing_while(context.bot, cid):
+            prog = await fe.program(data, context.bot_data.get("claude_model_names") or [], lang)
+        if prog:
+            await msg.reply_text(f"{fe.t(lang, 'program_intro')}\n\n{prog}")
+            try:
+                fields = {**fields, "program": prog}
+                updated = db.mark_cycle_flag(cid, "planner", json.dumps(fields, ensure_ascii=False))
+                if isinstance(updated, dict):
+                    profile.update(updated)
+            except Exception as e:
+                log.warning("first evening program not saved cid=%s: %s", cid, e)
     await asyncio.sleep(2)
     start = today
     with_cycle = str(profile.get("cycle_start_date") or "")[:10]

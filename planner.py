@@ -21,7 +21,7 @@ import json
 from datetime import date, timedelta
 
 STATE = "planner"
-FIELDS = ("why", "identity", "step", "step_min", "when", "weekdays", "derail")
+FIELDS = ("why", "identity", "step", "step_min", "when", "weekdays", "derail", "program")
 WEEKS = 12
 MARKS = {"done": "true", "min": "partial", "pause": "false"}
 MARK_OF = {v: k for k, v in MARKS.items()}
@@ -148,6 +148,7 @@ def build(
         "goal": _clean(profile.get("main_goal"), 2000),
         "why": now_fields.get("why", ""),
         "identity": now_fields.get("identity", ""),
+        "program": now_fields.get("program", ""),
         "paid": paid,
         "weeks": weeks,
     }

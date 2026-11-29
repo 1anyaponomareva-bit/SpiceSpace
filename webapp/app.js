@@ -1042,6 +1042,7 @@
     html += plField('pl_goal12', plannerData.goal);
     html += plField('pl_why', plannerData.why);
     html += plField('pl_identity', plannerData.identity);
+    html += plField('pl_program', plannerData.program);
     html += plField('pl_week_goal', wk.goal);
     const stepHead = String(wk.step || '').split(',')[0].trim();
     // the first evening writes the week goal from the step: no second copy of it
