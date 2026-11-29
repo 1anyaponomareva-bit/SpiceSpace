@@ -4237,7 +4237,9 @@ async def handle_onboarding_turn(
             st["step"] = OB_VISION_DIALOG
             st["dont_know_streak"] = 0
             await msg.reply_text(fe.t(lang, "note", name=name))
-            await asyncio.sleep(1)
+            # Anya, 29.11.2026: a pause to read the note before the next question
+            async with typing_while(context.bot, cid):
+                await asyncio.sleep(NOTE_TO_QUESTION_S)
             if st.pop("src_ask_end", False):
                 st["src_ask"] = True
                 await msg.reply_text(source_question(lang), reply_markup=source_keyboard(lang))
