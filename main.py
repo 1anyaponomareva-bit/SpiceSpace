@@ -8057,7 +8057,7 @@ async def _fe_fly(bot, cid: int) -> None:
         await _offer()
 
 
-FE_OFFER_AFTER_GIFT_S = 60  # the PDF planner, then a minute later the offer
+FE_OFFER_AFTER_GIFT_S = 300  # Anya, 30.11.2026: 5 minutes with the PDF gift before the offer
 
 
 async def _fe_send_pdf_gift(bot, cid: int, profile: dict, lang: str) -> bool:

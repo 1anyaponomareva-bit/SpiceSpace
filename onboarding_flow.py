@@ -4709,8 +4709,8 @@ Do not suggest goals, give no advice, recipes or exercises, never say a goal is 
 
 Return JSON: {"message": "...", "ready_for_goal": true/false}"""
 
-FE_NEXT_DELAY_S = 60  # the planner, then a minute later the program (or the PDF gift)
-FE_PROGRAM_PAUSE_S = 60  # Anya, 30.11.2026: a minute to read the program before the PDF gift
+FE_NEXT_DELAY_S = 120  # the planner, then 2 minutes later the program (or the PDF gift)
+FE_PROGRAM_PAUSE_S = 180  # Anya, 30.11.2026: 3 minutes to read the program before the PDF gift
 FE_MIN_ANSWERS = 3  # the dream, the action and at least one detail come first
 FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "

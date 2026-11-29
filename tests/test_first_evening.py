@@ -130,7 +130,7 @@ class Texts(unittest.TestCase):
         plan = fe.plan_text(data, "ru")
         self.assertIn("👣 Шаг: записывать траты, 15 минут, по будням", plan)
         self.assertIn("⏰ Когда: утром до всех дел", plan)
-        self.assertTrue(fe.gift_text(data, "ru").endswith("Это мой подарок, он твой."))
+        self.assertNotIn("подар", fe.gift_text(data, "ru"))  # the gift is the PDF (30.11.2026)
         text = fe.next_text("ru", "08:00", "21:00", date(2026, 11, 27))
         self.assertIn("каждый день и напоминаю про твой шаг", text)
         self.assertIn("Через 7 дней, в пятницу, разберём", text)
