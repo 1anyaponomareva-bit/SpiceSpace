@@ -231,13 +231,12 @@
 
   // 30.11.2026 (Anya): one sticker on the home screen chosen by the goal sphere; she can pick her own.
   const STICKERS = ['money-fan', 'fit-woman', 'belly', 'gym-view', 'gua-sha', 'robe', 'pearl', 'orchid',
-    'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'ace-hearts', 'coffee-top', 'bear-mug', 'plane', 'palm', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'dumbbells', 'avocado-plate', 'bed-crumpled',
+    'soul-body-mind', 'city', 'books', 'bow', 'envelope', 'coffee-top', 'bear-mug', 'palm', 'hibiscus', 'sailboats', 'lamp', 'pillows', 'glasses', 'avocado-plate',
     'book', 'coconut', 'brush',
     // 30.11.2026: the rest of Anya's pictures
-    'yoga-woman', 'jade-roller', 'sleep-mask', 'poodle', 'latte-top', 'matcha-top',
-    'iced-latte', 'iced-matcha', 'avocado-toast', 'veggie-bag', 'money', 'key', 'ace-lucky', 'eight-ball',
-    'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'claw-clip', 'wavy-comb', 'scrunchie',
-    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree', 'claw-clip-brown', 'comb-tortoise'];
+    'yoga-woman', 'jade-roller', 'sleep-mask', 'poodle', 'latte-top', 'matcha-top', 'iced-matcha', 'avocado-toast', 'money', 'key', 'ace-lucky', 'eight-ball',
+    'alarm-600', 'alarm-530', 'foam-roller', 'wrist-weights', 'wavy-comb', 'scrunchie',
+    'pine', 'caviar-toast', 'car-tree', 'candy-cane-2', 'cozy-tree', 'comb-tortoise'];
   const STK_KEY = 'home_sticker';
   let ownSticker = null;
 
@@ -262,12 +261,24 @@
     return 'envelope';
   }
 
+  // 30.11.2026 (Anya): she can put her own photo; kept in Telegram (CloudStorage, in parts) and on the device
+  const OWN = 'own';
+  const OWN_IMG_KEY = 'home_sticker_img';
+  const OWN_PART = 3800; // a CloudStorage value is up to 4096 chars
+  let ownImg = '';
+
+  function currentSticker() {
+    if (ownSticker === OWN && ownImg) return OWN;
+    return STICKERS.includes(ownSticker) ? ownSticker : sphereSticker(profile);
+  }
+
   function paintSticker() {
     const img = document.getElementById('hero-stk-img');
     if (!img) return;
-    const name = STICKERS.includes(ownSticker) ? ownSticker : sphereSticker(profile);
-    const url = stickerUrl(name);
+    const name = currentSticker();
+    const url = name === OWN ? ownImg : stickerUrl(name);
     if (img.getAttribute('src') !== url) img.setAttribute('src', url);
+    img.classList.toggle('is-own', name === OWN);
     const en = (window.userLang || 'en') === 'en';
     const label = document.getElementById('hero-stk-btn');
     if (label) label.textContent = en ? 'change' : 'сменить';
@@ -282,10 +293,29 @@
   }
 
   function loadOwnSticker() {
-    try { ownSticker = localStorage.getItem(STK_KEY) || null; } catch (_) {}
     try {
-      cloud()?.getItem(STK_KEY, (err, val) => {
-        if (!err && val) { ownSticker = val; paintSticker(); }
+      ownSticker = localStorage.getItem(STK_KEY) || null;
+      ownImg = localStorage.getItem(OWN_IMG_KEY) || '';
+    } catch (_) {}
+    const cs = cloud();
+    if (!cs) return;
+    try {
+      cs.getItems([STK_KEY, `${OWN_IMG_KEY}_n`], (err, vals) => {
+        if (err || !vals) return;
+        if (vals[STK_KEY]) ownSticker = vals[STK_KEY];
+        const n = Number(vals[`${OWN_IMG_KEY}_n`] || 0);
+        if (!n) { paintSticker(); return; }
+        const keys = Array.from({ length: n }, (_, i) => `${OWN_IMG_KEY}_${i}`);
+        cs.getItems(keys, (err2, parts) => {
+          if (!err2 && parts) {
+            const data = keys.map((k) => parts[k] || '').join('');
+            if (data.startsWith('data:image/')) {
+              ownImg = data;
+              try { localStorage.setItem(OWN_IMG_KEY, data); } catch (_) {}
+            }
+          }
+          paintSticker();
+        });
       });
     } catch (_) {}
   }
@@ -296,29 +326,94 @@
     try { cloud()?.setItem(STK_KEY, name); } catch (_) {}
   }
 
+  function saveOwnImage(data) {
+    ownImg = data;
+    try { localStorage.setItem(OWN_IMG_KEY, data); } catch (_) {}
+    const cs = cloud();
+    if (!cs) return;
+    try {
+      const n = Math.ceil(data.length / OWN_PART);
+      for (let i = 0; i < n; i += 1) cs.setItem(`${OWN_IMG_KEY}_${i}`, data.slice(i * OWN_PART, (i + 1) * OWN_PART));
+      cs.setItem(`${OWN_IMG_KEY}_n`, String(n));
+    } catch (_) {}
+  }
+
+  // her photo made small: up to 420 px, jpeg, about 30-60 KB
+  function shrinkPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 420 / Math.max(im.naturalWidth, im.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.naturalWidth * k));
+        c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.8));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+      im.src = url;
+    });
+  }
+
+  function pickOwnPhoto(sheet) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const data = await shrinkPhoto(file);
+        saveOwnImage(data);
+        saveOwnSticker(OWN);
+        paintSticker();
+        sheet.hidden = true;
+        try { tg?.HapticFeedback?.notificationOccurred('success'); } catch (_) {}
+      } catch (_) {
+        alert((window.userLang || 'en') === 'en' ? 'Could not open this photo' : 'Не получилось открыть это фото');
+      }
+    });
+    input.click();
+  }
+
   function openStickerSheet() {
     const grid = document.getElementById('stk-grid');
     const sheet = document.getElementById('stk-sheet');
     if (!grid || !sheet) return;
-    const current = STICKERS.includes(ownSticker) ? ownSticker : sphereSticker(profile);
+    const en = (window.userLang || 'en') === 'en';
+    const current = currentSticker();
     grid.innerHTML = '';
-    STICKERS.forEach((name) => {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'stk-opt stk-opt--add';
+    add.innerHTML = `<span class="stk-add__plus">+</span><span class="stk-add__txt">${en ? 'my photo' : 'своё фото'}</span>`;
+    add.addEventListener('click', () => pickOwnPhoto(sheet));
+    grid.appendChild(add);
+    const choose = (name) => {
+      saveOwnSticker(name);
+      paintSticker();
+      sheet.hidden = true;
+      try { tg?.HapticFeedback?.selectionChanged(); } catch (_) {}
+    };
+    const tile = (name, src, own) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'stk-opt' + (name === current ? ' is-on' : '');
+      b.className = 'stk-opt' + (own ? ' stk-opt--own' : '') + (name === current ? ' is-on' : '');
       const im = document.createElement('img');
-      im.src = stickerUrl(name);
+      im.src = src;
       im.alt = '';
       im.loading = 'lazy';
       b.appendChild(im);
-      b.addEventListener('click', () => {
-        saveOwnSticker(name);
-        paintSticker();
-        sheet.hidden = true;
-        try { tg?.HapticFeedback?.selectionChanged(); } catch (_) {}
-      });
+      b.addEventListener('click', () => choose(name));
       grid.appendChild(b);
-    });
+    };
+    if (ownImg) tile(OWN, ownImg, true);
+    STICKERS.forEach((name) => tile(name, stickerUrl(name), false));
     sheet.hidden = false;
   }
 
