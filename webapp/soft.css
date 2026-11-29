@@ -156,3 +156,8 @@ body { font-family: 'Manrope', 'Inter', system-ui, sans-serif; background: var(-
 #screen-home .pl-chip { border: 1px solid var(--line); padding: 5px 12px; font-size: 12.5px; }
 #screen-home .pl-chip.pl-chip--on { background: var(--cherry); border-color: var(--cherry); color: #fff; }
 #screen-home .badge { text-transform: lowercase; }
+
+/* iPhone Telegram: grid columns must not grow to the picture's own width */
+.stk-sheet__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+.stk-opt { min-width: 0; width: 100%; height: auto; aspect-ratio: 1 / 1; overflow: hidden; position: relative; }
+.stk-opt img { position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); max-width: none; max-height: none; object-fit: contain; }
