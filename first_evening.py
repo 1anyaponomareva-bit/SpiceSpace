@@ -103,6 +103,7 @@ T = {
         "action": "Какое одно действие, если делать его регулярно, сильнее всего приблизит тебя к этому?",
         "action_own": "Напиши своё действие 🤍",
         "when": "В какой момент дня у тебя точно есть {minutes} минут?",
+        "when_plan": "В какой момент дня тебе удобнее всего, чтобы я напоминала про план?",
         "when_own": "Напиши, в какое время тебе удобно 🤍",
         "freq": "Сколько раз в неделю?",
         "versions": (
@@ -110,6 +111,11 @@ T = {
             "В тяжёлый день: {step_min} - 2 минуты, и это тоже засчитывается."
         ),
         "scale": "Представь самую тяжёлую неделю: завал, болеешь, всё валится из рук. Такой шаг потянешь?",
+        "versions_plan": (
+            "Твой план на неделю:\n{plan}\n\n"
+            "В тяжёлый день: {step_min} - 2 минуты, и это тоже засчитывается."
+        ),
+        "scale_plan": "Представь самую тяжёлую неделю: завал, болеешь, всё валится из рук. Такой план потянешь?",
         "derail_said": (
             "Ты говорила, что обычно мешает {derail}. Если так будет - делаешь минимум: {step_min}, "
             "2 минуты, и это засчитывается. Договорились?"
@@ -131,6 +137,7 @@ T = {
         "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Это мой подарок, он твой.",
         "plan_goal": "🎯 Цель: {goal}",
         "plan_step": "👣 Шаг: {step}, {minutes} минут, {freq}",
+        "plan_plan": "👣 План: {plan}",
         "plan_min": "🌙 В тяжёлый день: {step_min}, 2 минуты",
         "plan_when": "⏰ Когда: {when}",
         "next": (
@@ -205,6 +212,7 @@ T = {
         "action": "What one action, done regularly, would bring you closest to this?",
         "action_own": "Write your own action 🤍",
         "when": "When in your day do you surely have {minutes} minutes?",
+        "when_plan": "When in your day is it best for me to remind you about the plan?",
         "when_own": "Write what time works for you 🤍",
         "freq": "How many times a week?",
         "versions": (
@@ -212,6 +220,11 @@ T = {
             "On a hard day: {step_min} - 2 minutes, and that counts too."
         ),
         "scale": "Picture your hardest week: swamped, sick, everything falling apart. Could you still do this step?",
+        "versions_plan": (
+            "Your plan for the week:\n{plan}\n\n"
+            "On a hard day: {step_min} - 2 minutes, and it counts too."
+        ),
+        "scale_plan": "Picture your hardest week: swamped, sick, everything falling apart. Could you still keep this plan?",
         "derail_said": (
             "You said what usually gets in the way is {derail}. If that happens, you do the minimum: "
             "{step_min}, 2 minutes, and it counts. Deal?"
@@ -231,6 +244,7 @@ T = {
         "gift": "I've put together your planner for this week - everything we agreed on is there. It's my gift, it's yours.",
         "plan_goal": "🎯 Goal: {goal}",
         "plan_step": "👣 Step: {step}, {minutes} minutes, {freq}",
+        "plan_plan": "👣 Plan: {plan}",
         "plan_min": "🌙 On a hard day: {step_min}, 2 minutes",
         "plan_when": "⏰ When: {when}",
         "next": (
@@ -341,11 +355,12 @@ def _yes_fix(lang: str, step: str, *, yes: str = "yes", fix: str = "fix") -> Inl
 # ---------------------------------------------------------------- model help
 
 _EXTRACT_SYSTEM = """From the first-evening dialog, take what SHE said. Reply with JSON only:
-{"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."], "step": "...", "minutes": 0, "freq": "...", "freq_code": "...", "when_code": "...", "when": "..."}
+{"why": "...", "identity": "...", "derail": "...", "actions": ["...", "...", "..."], "tactics": ["...", "..."], "step": "...", "minutes": 0, "freq": "...", "freq_code": "...", "when_code": "...", "when": "..."}
 why: her own answer to why it matters to her now, in her words (trim filler, never make it nicer). Empty if she did not say.
 identity: the end of the sentence "in 12 weeks you are the one who …", built only from her words about what will be different for her; lower case, no full stop, second person feminine in Russian ("спокойно открывает банковское приложение"). Empty if there is nothing to build it from.
 derail: what she said usually gets in the way, in her words, as a noun phrase after "what usually gets in the way is" ("усталость к вечеру"). Empty if she did not say.
 actions: 2-3 short concrete actions she would REPEAT (several times a week), not bans and never one-time tasks (choose, buy, find, sign up, set up a program or an account), built from her goal and her words, each up to 6 words, infinitive in Russian ("заниматься дома", "откладывать с зарплаты"). The first one is the main regular action of the goal card.
+tactics: every regular action of the goal card with its details, as she agreed, infinitive, up to 10 words each ("заниматься дома 3 раза в неделю по 30 минут", "делать массаж от целлюлита через день", "есть меньше сладкого"). Up to 4, the main one first. Never one-time tasks.
 step: the main regular action of the goal card, infinitive, without numbers, up to 7 words ("заниматься в зале по программе"). Empty if the card has no regular action.
 minutes: minutes for one time if the card or she named them (an hour = 60), else 0.
 freq: how often, in her words from the card or the dialog ("3 раза в неделю"), else empty.
@@ -416,6 +431,9 @@ async def extract(st: dict, model_names: list[str]) -> dict:
         "actions": actions,
     }
     # 29.11.2026: the goal talk already settled the action, how often and how long: not asked twice
+    tactics = [_clean(x, 120) for x in (out.get("tactics") or []) if _clean(x, 120)][:4]
+    if len(tactics) >= 2:  # one goal, several actions: Space leads the whole plan
+        res["tactics"] = tactics
     card_step = _clean(out.get("step"), 120)
     if card_step:
         res["card_step"] = card_step
@@ -451,6 +469,15 @@ async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
 
 
 # ---------------------------------------------------------------- the steps
+
+def is_plan(data: dict) -> bool:
+    """Several actions under one goal (Anya, 29.11.2026)."""
+    return len(data.get("tactics") or []) >= 2
+
+
+def plan_lines(data: dict) -> str:
+    return "\n".join(f"• {x}" for x in data.get("tactics") or [])
+
 
 async def _send(st: dict, bot, cid: int, text: str, kb: InlineKeyboardMarkup | None = None) -> None:
     st["fe_last"] = str(text)  # /start in the middle repeats it
@@ -498,6 +525,8 @@ async def _ask_identity(bot, cid, st, lang):
 
 async def _ask_action(bot, cid, st, lang):
     data = _data(st)
+    if is_plan(data) and not data.get("card_step"):
+        data["card_step"] = data["tactics"][0]
     if data.get("card_step"):  # the goal card already has her regular action
         data["action"] = data["card_step"]
         await _ask_when(bot, cid, st, lang)
@@ -514,13 +543,14 @@ async def _ask_when(bot, cid, st, lang):
         await _ask_freq(bot, cid, st, lang)
         return
     st["fe_step"] = "when"
-    minutes = int(_data(st).get("minutes") or 15)
-    await _send(st, bot, cid, t(lang, "when", minutes=minutes), _options_kb(WHEN, "when", lang))
+    data = _data(st)
+    text = t(lang, "when_plan") if is_plan(data) else t(lang, "when", minutes=int(data.get("minutes") or 15))
+    await _send(st, bot, cid, text, _options_kb(WHEN, "when", lang))
 
 
 async def _ask_freq(bot, cid, st, lang):
     data = _data(st)
-    if data.get("freq") and data.get("card_step"):
+    if (data.get("freq") or is_plan(data)) and data.get("card_step"):
         await _make_versions(bot, cid, st, lang, st.get("_models") or [])
         return
     st["fe_step"] = "freq"
@@ -537,17 +567,30 @@ async def _make_versions(bot, cid, st, lang, model_names, edit=""):
 async def _show_versions(bot, cid, st, lang):
     data = _data(st)
     st["fe_step"] = "versions"
-    await _send(st, bot, cid, t(lang, "versions", step=data["step"], minutes=data["minutes"], step_min=data["step_min"]),
-                _yes_fix(lang, "ver"))
+    await _send(st, bot, cid, versions_text(data, lang), _yes_fix(lang, "ver"))
+
+
+def versions_text(data: dict, lang: str) -> str:
+    if is_plan(data):
+        return str(t(lang, "versions_plan", plan=plan_lines(data), step_min=data["step_min"]))
+    return str(t(lang, "versions", step=data["step"], minutes=data["minutes"], step_min=data["step_min"]))
 
 
 async def _ask_scale(bot, cid, st, lang):
     st["fe_step"] = "scale"
-    await _send(st, bot, cid, t(lang, "scale"), _kb([[(t(lang, "yes"), "scl:y"), (t(lang, "less"), "scl:n")]]))
+    await _send(st, bot, cid, t(lang, "scale_plan" if is_plan(_data(st)) else "scale"), _kb([[(t(lang, "yes"), "scl:y"), (t(lang, "less"), "scl:n")]]))
 
 
 def smaller(data: dict) -> bool:
-    """«Давай меньше»: first fewer minutes (15 -> 10 -> 5), then fewer days. False when nothing is left."""
+    """«Давай меньше»: first fewer minutes (15 -> 10 -> 5), then fewer days. False when nothing is left.
+    A plan of several actions loses its last action first."""
+    if is_plan(data) and len(data["tactics"]) > 2:
+        data["tactics"] = data["tactics"][:-1]
+        return True
+    if is_plan(data):
+        data["step"] = data.get("card_step") or data.get("step") or data["tactics"][0]
+        data.pop("tactics")
+        return True
     minutes = int(data.get("minutes") or 15)
     if minutes > 5:
         data["minutes"] = 10 if minutes > 10 else 5
@@ -564,7 +607,7 @@ async def _show_smaller(bot, cid, st, lang):
     st["fe_step"] = "scale"
     await _send(
         st, bot, cid,
-        t(lang, "versions", step=data["step"], minutes=data["minutes"], step_min=data["step_min"]),
+        versions_text(data, lang),
         _kb([[(t(lang, "yes"), "scl:y"), (t(lang, "even_less"), "scl:n")]]),
     )
 
@@ -751,6 +794,8 @@ async def on_text(bot, cid: int, st: dict, raw: str, model_names: list[str], lan
 # ---------------------------------------------------------------- the end of the evening
 
 def weekly_goal(data: dict) -> str:
+    if is_plan(data):
+        return _clean("; ".join(data["tactics"]), 400)
     step = _clean(data.get("step"), 200)
     if not step:
         return ""
@@ -763,7 +808,8 @@ def planner_fields(data: dict, lang: str) -> dict:
     out = {
         "why": data.get("why"),
         "identity": data.get("identity"),
-        "step": f"{data.get('step')}, {data.get('minutes') or 15} " + ("минут" if _ru(lang) else "minutes")
+        "step": "; ".join(data["tactics"]) if is_plan(data) else
+        f"{data.get('step')}, {data.get('minutes') or 15} " + ("минут" if _ru(lang) else "minutes")
         if data.get("step") else "",
         "step_min": data.get("step_min"),
         "when": data.get("when"),
@@ -798,7 +844,9 @@ def plan_text(data: dict, lang: str) -> str:
     lines = []
     if data.get("goal"):
         lines.append(t(lang, "plan_goal", goal=_clean(data["goal"], 300)))
-    if data.get("step"):
+    if is_plan(data):
+        lines.append(t(lang, "plan_plan", plan="; ".join(data["tactics"])))
+    elif data.get("step"):
         lines.append(t(lang, "plan_step", step=data["step"], minutes=data.get("minutes") or 15,
                        freq=str(data.get("freq") or "").lower()))
     if data.get("step_min"):

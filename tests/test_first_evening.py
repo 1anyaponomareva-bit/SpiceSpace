@@ -297,3 +297,20 @@ def test_card_details_not_asked_twice():
         asyncio.run(fe.on_button(B(), 1, st, "when:morning", [], "ru"))
     assert st["fe_step"] == "versions"
     assert "60 минут" in sent[-1] and "ходить в зал" in sent[-1]
+
+
+def test_one_goal_several_actions():
+    """Anya, 29.11.2026: sport, massage and food are one goal; Space leads the whole plan."""
+    data = {"tactics": ["заниматься дома 3 раза в неделю по 30 минут", "делать массаж через день",
+                        "есть меньше сладкого"], "step": "заниматься дома", "step_min": "одно упражнение",
+            "minutes": 30, "lang": "ru"}
+    assert fe.is_plan(data)
+    text = fe.versions_text(data, "ru")
+    assert "массаж" in text and "сладкого" in text and "одно упражнение" in text
+    assert "массаж" in fe.weekly_goal(data)
+    assert "массаж" in fe.planner_fields(data, "ru")["step"]
+    assert "массаж" in fe.plan_text(data, "ru")
+    assert fe.smaller(data) and len(data["tactics"]) == 2
+    assert fe.smaller(data) and not fe.is_plan(data) and data["step"].startswith("заниматься дома")
+    import onboarding_flow as ob
+    assert "never split them" in ob.FE_DIG_SYSTEM
