@@ -40,7 +40,10 @@ class Greeting(unittest.TestCase):
         state: dict = {}
         ob.start_new_onboarding(state, 1, "ru")
         self.assertFalse(ob.age_pending(state[1]))
-        self.assertTrue(state[1]["age_note"])
+        # first evening (29.11.2026): the 18+ note comes right after the name, not at the end
+        self.assertEqual(state[1]["age_note"], not ob.fe.ON)
+        self.assertEqual(bool(state[1].get("fe")), ob.fe.ON)
+        self.assertIn("18", ob.fe.t("ru", "note", name="Аня"))
         self.assertIn("18", ob.age_reply_text("note", "ru"))
         self.assertIn("18", ob.age_reply_text("note", "en"))
 

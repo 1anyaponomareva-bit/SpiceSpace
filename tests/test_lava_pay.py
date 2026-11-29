@@ -287,6 +287,7 @@ def _apply_ns(store: _Store) -> dict:
     ns = {
         "db_store": store,
         "lava_pay": lava_pay,
+        "fe": __import__("first_evening"),
         "user_profiles": {},
         "subscribers": set(),
         "date": date,
@@ -369,6 +370,7 @@ class SubscriptionInfoTests(unittest.TestCase):
             "lava_pay": lava_pay,
             "SUBSCRIPTIONS_ENABLED": enabled,
             "trial": __import__("trial"),
+            "fe": __import__("first_evening"),
             "PAYMENTS_START_DATE": "2026-11-13",
             "date": date,
             "timedelta": _td,

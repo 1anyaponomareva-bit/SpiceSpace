@@ -60,6 +60,7 @@ def _ns(today: date, start_date: str = "2026-11-13") -> dict:
         "SUBSCRIPTIONS_ENABLED": True,
         "PAYMENTS_START_DATE": start_date,
         "trial": __import__("trial"),
+        "fe": __import__("first_evening"),
         "date": date,
         "timedelta": timedelta,
         "lava_pay": lava_pay,

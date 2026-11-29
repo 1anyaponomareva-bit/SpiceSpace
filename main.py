@@ -45,6 +45,7 @@ import meta_stats
 import threads_publisher
 import onboarding_flow as ob
 import safety
+import first_evening as fe
 import planner
 import trial
 import tz_guess
@@ -3547,6 +3548,8 @@ def _profile_is_premium_active(profile: dict, today: date) -> bool:
 
 
 def _profile_in_trial(profile: dict, today: date) -> bool:
+    if fe.is_on(profile):
+        return False  # Anya, 29.11.2026: no free days, the offer comes on the first evening
     start_raw = _trial_start_raw(profile)
     if not start_raw:
         return True
@@ -3781,7 +3784,7 @@ async def _maybe_send_trial_evening_message(
 ) -> None:
     """After the evening message: the day before the last («day3») and the last day («day4»)
     of the trial; its length depends on when she started (trial.py)."""
-    if not SUBSCRIPTIONS_ENABLED:
+    if not SUBSCRIPTIONS_ENABLED or fe.is_on(profile):
         return
     if _profile_is_premium_active(profile, today):
         return
@@ -3830,7 +3833,7 @@ async def _maybe_send_trial_pause(
 ) -> None:
     """Three mornings after the trial: a short note instead of silence, with the tariff buttons
     (Anya, 22.11.2026). Never after /stop, a blocked bot, under 18 or in a crisis window."""
-    if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(profile, today):
+    if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(profile, today) or fe.is_on(profile):
         return
     day = _trial_day(profile, today)
     n_days = trial.days_for(_trial_start_raw(profile))
@@ -3927,6 +3930,8 @@ def _subscription_offer_keyboard(cid: int, lang: str) -> InlineKeyboardMarkup:
 def _subscription_paywall_text(profile: dict, lang: str) -> str:
     name = names.real_name(profile.get("name"))
     today = _profile_local_date(profile)
+    if fe.is_on(profile):  # she never had a trial: no «пробный период закончился»
+        return names.fill(str(fe.T["ru" if lang == "ru" else "en"]["paywall"]), name) + _trial_prices(lang, today)["lock"]
     days = _days_since_trial_start(profile, today)
     lock = _trial_prices(lang, today)["lock"]
     if days is not None and days >= trial.days_for(_trial_start_raw(profile)) and not _profile_is_premium_active(
@@ -4551,6 +4556,12 @@ async def _lava_apply_event(bot, ev: dict) -> bool:
         cur_end = str(prof.get("subscription_end") or "")[:10]
         end = lava_pay.paid_until(plan, ev["timestamp"], cur_end, today)
         repeat = cur_end == end and _profile_truthy(prof.get("is_premium"))
+        if kind == "paid" and fe.bonus_applies(prof.get("cycle_flags") or {}, plan, today):
+            # Anya, 29.11.2026: 3 months on the first evening + 2 weeks for the review and the next plan
+            end = (date.fromisoformat(end) + timedelta(days=fe.BONUS_DAYS)).isoformat()
+            with suppress(Exception):
+                db_store.mark_cycle_flag(cid, fe.FLAG_BONUS_USED, end)
+            repeat = False
         root = ev["parent_id"] or ev["contract_id"]
         updated = db_store.update_profile(
             cid,
@@ -7875,6 +7886,13 @@ async def handle_source_callback(
             flags = dict(cached.get("cycle_flags") or {})
             flags[spice_stats.SRC_PREFIX + label] = True
             cached["cycle_flags"] = flags
+    if isinstance(st, dict) and st.get("fe") and ob.source_pending(st):
+        st["src_ask"] = False
+        await ob.send_fe_spheres(
+            lambda text, reply_markup=None: context.bot.send_message(chat_id=cid, text=text, reply_markup=reply_markup),
+            st, lang,
+        )
+        return
     if not ob.source_pending(st) or int(st.get("step") or 0) != ob.OB_NAME:
         # asked after onboarding (or a stale button): just thank her
         if not isinstance(st, dict) or int(st.get("step") or 0) != ob.OB_NAME:
@@ -7882,6 +7900,147 @@ async def handle_source_callback(
         return
     onboarding[cid] = {**st, "src_ask": False}
     await context.bot.send_message(chat_id=cid, text=ob.age_reply_text("ask_name", lang))
+
+
+async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Buttons of the first evening (first_evening.py): its steps during onboarding, then
+    «Взлетаем 🚀» -> the offer, «Подумаю», the week-1 marks and «Не сейчас»."""
+    query = update.callback_query
+    if not query or not query.data or not query.message:
+        return
+    await query.answer()
+    cid = query.message.chat_id
+    _restore_cid_flow(cid)
+    code = query.data.split(":", 1)[1]
+    st = onboarding.get(cid)
+    lang = (query.from_user.language_code if query.from_user else None) or "en"
+    if isinstance(st, dict):
+        lang = str(st.get("lang") or lang)
+    picked = ""
+    for row in getattr(query.message.reply_markup, "inline_keyboard", None) or []:
+        for b in row:
+            if getattr(b, "callback_data", None) == query.data:
+                picked = b.text
+    with suppress(Exception):
+        if picked and query.message.text:
+            await query.edit_message_text(query.message.text + "\n\n👉 " + picked)
+        else:
+            await query.edit_message_reply_markup(reply_markup=None)
+    _touch_user_message_date(cid, user_profiles.get(str(cid)) or {})
+    model_names = context.bot_data.get("claude_model_names") or []
+
+    if isinstance(st, dict) and st.get("fe"):
+        if code.startswith("sph:"):
+            if int(st.get("step") or 0) != ob.OB_VISION_DIALOG:
+                return
+            turns = st.setdefault("vision_turns", [])
+            if any(t.get("role") == "user" for t in turns if isinstance(t, dict)):
+                return  # she already answered in words
+            label = fe.sphere_text(code.split(":", 1)[1], lang)
+            question = fe.t(lang, "first_q" if label else "other_q")
+            if label:
+                turns.append({"role": "user", "content": label})
+            turns.append({"role": "assistant", "content": question})
+            await context.bot.send_message(chat_id=cid, text=question)
+            return
+        if int(st.get("step") or 0) == ob.OB_FE:
+            async with typing_while(context.bot, cid):
+                await fe.on_button(context.bot, cid, st, code, model_names, lang)
+        return
+
+    prof = user_profiles.get(str(cid)) or db_store.get_profile(cid) or {}
+    if not isinstance(prof, dict):
+        return
+    lang = ui_lang(prof)
+    today = _profile_local_date(prof)
+    if code == "fly":
+        if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
+            return
+        with suppress(Exception):
+            await lava_pay.load_offers()
+        plans = lava_pay.available_plans()
+        if not plans:
+            return
+        flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+        if not flags.get(fe.FLAG_BONUS):
+            updated = db_store.mark_cycle_flag(cid, fe.FLAG_BONUS, today.isoformat())
+            if isinstance(updated, dict):
+                user_profiles[str(cid)] = prof = updated
+        summ = db_store.get_daily_summary(cid, today) or {}
+        min_done = db_store.normalize_task_completed(summ.get("task_completed")) in ("true", "partial")
+        prices = {p: lava_pay.shown_price(p, lang) for p in plans}
+        await context.bot.send_message(
+            chat_id=cid,
+            text=fe.offer_text(min_done, lang),
+            reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True),
+        )
+        _pay_mark(cid, "open", prof)
+        return
+    if code == "think":
+        flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+        when = str(flags.get("fe_when") or fe.t(lang, "when_default"))
+        await context.bot.send_message(chat_id=cid, text=fe.t(lang, "think_reply", when=when))
+        return
+    if code == "notnow":
+        updated = db_store.mark_cycle_flag(cid, fe.FLAG_STOP, today.isoformat())
+        if isinstance(updated, dict):
+            user_profiles[str(cid)] = updated
+        return
+    if code in ("wk:done", "wk:min"):
+        tc = "true" if code == "wk:done" else "partial"
+        await asyncio.to_thread(_apply_task_outcome_to_profile, cid, prof, tc, telegram_id=str(cid))
+        await context.bot.send_message(chat_id=cid, text=fe.t(lang, "marked"))
+        return
+
+
+async def _fe_week_touch(bot, cid: int, profile: dict, now_local: datetime, user_profiles: dict[str, dict]) -> None:
+    """Week 1 without access (Anya, 29.11.2026): one message a day at the time of her step;
+    day 3 with a soft offer, day 6 «сделаем разбор вместе?»; nothing after «Не сейчас»."""
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    if flags.get(fe.FLAG_STOP) or profile_is_blocked(profile) or not _profile_daily_enabled(profile):
+        return
+    today = now_local.date()
+    try:
+        start = date.fromisoformat(str(profile.get("cycle_start_date") or flags.get(fe.FLAG) or "")[:10])
+    except ValueError:
+        return
+    kind = fe.week_touch_kind((today - start).days)
+    key = f"fe_touch_{today.isoformat()}"
+    if not kind or flags.get(key):
+        return
+    if kind == "step" and flags.get("fe_freq") == "weekdays" and today.weekday() >= 5:
+        return  # «по будням»: no step on Saturday and Sunday
+    hm = _normalize_profile_hm(flags.get(fe.FLAG_HM) or profile.get("morning_time"), "09:30")
+    if not _time_ready_for_daily_send(hm, now_local.strftime("%H:%M"), already_sent_today=False):
+        return
+    if safety.in_crisis_window(cid) or _crisis_recent(flags, datetime.now(timezone.utc), 7):
+        return
+    lang = ui_lang(profile)
+    try:
+        fields = json.loads(flags.get("planner") or "{}")
+    except (TypeError, ValueError):
+        fields = {}
+    text = fe.week_touch(kind, fields if isinstance(fields, dict) else {}, lang)
+    if not text:
+        return
+    rows: list = [] if kind == "day6" else fe.mark_keyboard(lang)
+    if kind in ("day3", "day6") and lava_pay.enabled():
+        with suppress(Exception):
+            await lava_pay.load_offers()
+        plans = lava_pay.available_plans()
+        prices = {p: lava_pay.shown_price(p, lang) for p in plans}
+        offer = fe.offer_keyboard(lang, prices, plans, bonus=False, think=False, not_now=kind == "day6")
+        rows += list(offer.inline_keyboard)
+    updated = db_store.mark_cycle_flag(cid, key, True)  # before sending: never twice
+    if isinstance(updated, dict):
+        user_profiles[str(cid)] = updated
+    try:
+        await bot.send_message(chat_id=cid, text=text, reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+        log.info("first evening week touch %s cid=%s", kind, cid)
+    except Exception as e:
+        log.warning("first evening week touch failed cid=%s: %s", cid, e)
+        if is_telegram_block_error(e):
+            _mark_telegram_blocked(cid, profile)
 
 
 async def handle_safety_callback(
@@ -10410,6 +10569,7 @@ def _register_telegram_handlers(app_: Application) -> None:
     app_.add_handler(
         CallbackQueryHandler(handle_lava_callback, pattern=r"^lava:")
     )
+    app_.add_handler(CallbackQueryHandler(handle_fe_callback, pattern=r"^fe:"))
     app_.add_handler(
         CallbackQueryHandler(
             handle_survey_callback, pattern=r"^survey:(forgot|steps|many|price|other)$"
@@ -10630,7 +10790,9 @@ async def _bootstrap_bot() -> None:
                 profile = user_profiles.get(key) or profile
 
                 if not _profile_has_daily_access(profile, today_date):
-                    if in_morning:
+                    if fe.is_on(profile):
+                        await _fe_week_touch(bot, cid, profile, now_local, user_profiles)
+                    elif in_morning:
                         await _maybe_send_trial_pause(
                             bot, cid, profile, today_date, user_profiles
                         )

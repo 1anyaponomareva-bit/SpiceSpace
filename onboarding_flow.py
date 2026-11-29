@@ -16,6 +16,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from telegram.ext import ContextTypes
 
 import db
+import first_evening as fe
 from bot_typing import typing_while
 from claude_budget import DYNAMIC_MARKER, SHARED_MARKER
 from safety import SAFETY_RULE_EN
@@ -140,6 +141,7 @@ OB_CHANGE_12W = 11
 OB_WEEKLY_RECAP = 12
 OB_REENGAGE_GOAL = 13
 OB_TIMEZONE = 14  # English speakers: where are you (22.11.2026)
+OB_FE = 15  # the new first evening after the goal card (first_evening.py, 29.11.2026)
 
 GOAL_TYPE_12W = "12-недельная цель"
 GOAL_TYPE_WEEKLY = "цель на неделю"
@@ -336,6 +338,8 @@ def age_pending(st: dict | None) -> bool:
 
 
 def get_greeting_new(lang: str = "en") -> str:
+    if fe.ON:
+        return fe.greeting(lang)
     return s("greeting", lang)
 
 
@@ -2812,6 +2816,11 @@ async def _dispatch_goal_confirm_after(
     if not msg:
         return
 
+    if after == "main_to_weekly" and st.get("fe"):
+        async with typing_while(context.bot, cid):
+            await fe.start(context.bot, cid, st, model_names, _ob_lang(st))
+        return
+
     if after == "main_to_weekly":
         st["step"] = OB_WEEKLY_TACTICS
         if st.get("weekly_turns"):
@@ -3606,6 +3615,9 @@ def start_new_onboarding(
         "age_ok": True,
         "age_note": True,
     }
+    if fe.ON:
+        # Anya, 29.11.2026: the note comes right after the name, the source question before the goal
+        onboarding[cid].update({"fe": True, "age_note": False})
 
 
 def resume_onboarding_message(st: dict | None, lang: str = "en") -> str | None:
@@ -3614,8 +3626,8 @@ def resume_onboarding_message(st: dict | None, lang: str = "en") -> str | None:
         return None
     if int(st.get("step") or -1) in (OB_NAME, OB_RETURNING):
         return None
-    last = ""
-    for key in ("weekly_turns", "goal_turns", "vision_turns"):  # latest step first
+    last = str(st.get("fe_last") or "") if int(st.get("step") or -1) == OB_FE else ""
+    for key in () if last else ("weekly_turns", "goal_turns", "vision_turns"):  # latest step first
         turns = st.get(key)
         if not isinstance(turns, list):
             continue
@@ -3796,6 +3808,10 @@ async def _complete_onboarding(
     main_goal = str(profile.get("main_goal", ""))
     weekly_goal = str(profile.get("weekly_goal", ""))
     lang = _ob_lang(st, profile)
+
+    if st.get("fe"):
+        await _complete_first_evening(context, msg, cid, st, profile, histories, lang, tz, new_trial)
+        return
 
     hist = histories.setdefault(cid, [])
     hist.append(
@@ -4028,6 +4044,7 @@ async def handle_onboarding_turn(
         OB_TIMEZONE,
         OB_CHANGE_12W,
         OB_REENGAGE_GOAL,
+        OB_FE,
     ):
         onboarding.pop(cid, None)
         pause_msg = onboarding_pause_message(lang)
@@ -4211,6 +4228,18 @@ async def handle_onboarding_turn(
             await msg.reply_text(NAME_AGAIN_RU if _is_ru(lang) else NAME_AGAIN_EN)
             return
         name = name or _friend_word(lang)
+        if st.get("fe"):
+            st["name"] = name
+            st["step"] = OB_VISION_DIALOG
+            st["dont_know_streak"] = 0
+            await msg.reply_text(fe.t(lang, "note", name=name))
+            await asyncio.sleep(1)
+            if st.pop("src_ask_end", False):
+                st["src_ask"] = True
+                await msg.reply_text(source_question(lang), reply_markup=source_keyboard(lang))
+                return
+            await send_fe_spheres(msg.reply_text, st, lang)
+            return
         async with typing_while(context.bot, cid):
             opening, first_q = await message_vision_async(
                 name,
@@ -4243,6 +4272,19 @@ async def handle_onboarding_turn(
             await msg.reply_text(privacy)
             await asyncio.sleep(1)
             await msg.reply_text(opening, reply_markup=vision_keyboard(lang))
+        return
+
+    if step == OB_VISION_DIALOG and st.get("fe") and source_pending(st):
+        # typed instead of a source button: that is the answer, then the spheres
+        st["src_ask"] = False
+        save_source_answer(cid, source_code_from_text(raw))
+        await send_fe_spheres(msg.reply_text, st, lang)
+        return
+
+    if step == OB_FE:
+        taken = await fe.on_text(context.bot, cid, st, raw, model_names, lang)
+        if not taken:
+            await msg.reply_text(fe.t(lang, "fix_ask"))
         return
 
     if step == OB_VISION_DIALOG:
@@ -4290,8 +4332,10 @@ async def handle_onboarding_turn(
                 )
             )
         vis_hint = dig_hint or _switch_approach_hint(lang)
+        if st.get("fe"):
+            vis_hint = f"{vis_hint}\n\n{FE_DIG_HINT}"
         async with typing_while(context.bot, cid):
-            if same_streak >= 2 or dig_hint:
+            if same_streak >= 2 or dig_hint or st.get("fe"):
                 result = await _claude_vision_dialog(
                     turns,
                     model_names,
@@ -4320,7 +4364,8 @@ async def handle_onboarding_turn(
             if _user_turn_count(turns) >= _DIG_USER_TURN_CAP:
                 result["ready_for_goal"] = True
 
-        reply = with_options_offer(reply, lang)
+        if not st.get("fe"):  # first evening: the questions go as they are (29.11.2026)
+            reply = with_options_offer(reply, lang)
         turns.append({"role": "assistant", "content": reply[:2000]})
 
         if result.get("ready_for_goal"):
@@ -4493,7 +4538,8 @@ async def handle_onboarding_turn(
                 after="main_to_weekly",
             )
         else:
-            reply = with_options_offer(reply, lang)
+            if not st.get("fe"):
+                reply = with_options_offer(reply, lang)
             _offer_in_last_turn(turns, reply)
             await msg.reply_text(reply, reply_markup=card_keyboard(reply, lang))
         return
@@ -4626,3 +4672,78 @@ async def handle_onboarding_turn(
         return
 
     await msg.reply_text(ob_text("something_wrong", lang))
+
+
+# ---------------------------------------------------------------- the new first evening (29.11.2026)
+
+FE_DIG_HINT = (
+    "First evening order (Anya, 29.11.2026). Ask one question at a time, from small to big, and skip any she "
+    "has already answered: 1) what she wants to change first in this area; 2) when it works out, what will be "
+    "different for her; 3) why it matters to her, right now (her own words). Do not suggest goals. "
+    "Send the card after her answer to the third question, or earlier if all three are already clear."
+)
+
+
+async def send_fe_spheres(reply, st: dict, lang: str) -> None:
+    """Message 4: the spheres as buttons; the question is the first assistant turn of the dig."""
+    text = fe.t(lang, "spheres")
+    st["vision_turns"] = [{"role": "assistant", "content": text}]
+    await reply(text, reply_markup=fe.spheres_keyboard(lang))
+
+
+async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dict, histories, lang: str,
+                                  tz, new_trial: bool) -> None:
+    """The planner as a gift, then «how it goes from here» with «Взлетаем 🚀» (the offer follows the tap)."""
+    data = st.get("fe_data") if isinstance(st.get("fe_data"), dict) else {}
+    data = {**data, "goal": data.get("goal") or profile.get("main_goal") or ""}
+    mt = str(profile.get("morning_time") or "09:30")
+    et = str(profile.get("evening_time") or "21:00")
+    today = datetime.now(tz).date()
+    fields = fe.planner_fields(data, lang)
+    for key, value in (
+        ("planner", json.dumps(fields, ensure_ascii=False)),
+        (fe.FLAG, today.isoformat()),
+        (fe.FLAG_HM, fe.step_hm(data, mt, et)),
+        ("fe_when", fe.when_phrase(data, lang)),
+        ("fe_freq", str(data.get("freq_code") or "")),
+    ):
+        try:
+            updated = db.mark_cycle_flag(cid, key, value)
+            if isinstance(updated, dict):
+                profile.update(updated)
+        except Exception as e:
+            log.warning("first evening flag %s not saved cid=%s: %s", key, cid, e)
+    if data.get("min_done") and data.get("step_min"):
+        try:  # «Сделала» on the minimum: the first mark in the planner
+            db.patch_daily_summary(cid, today, task=str(data["step_min"]), task_completed="partial", completed=False)
+        except Exception as e:
+            log.warning("first evening mark not saved cid=%s: %s", cid, e)
+
+    plan = fe.plan_text(data, lang)
+    histories.setdefault(cid, []).append({"role": "model", "parts": [plan or str(data.get("goal") or "")]})
+    done_fn = context.bot_data.get("notify_onboarding_done")
+    if callable(done_fn) and new_trial:
+        try:
+            await done_fn(context.bot, cid, profile)
+        except Exception as e:
+            log.warning("onboarding notify failed cid=%s: %s", cid, e)
+
+    webapp_base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
+    await msg.reply_text(
+        fe.gift_text(data, lang),
+        reply_markup=InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]]),
+    )
+    await asyncio.sleep(2)
+    start = today
+    with_cycle = str(profile.get("cycle_start_date") or "")[:10]
+    if with_cycle:
+        try:
+            start = date.fromisoformat(with_cycle)
+        except ValueError:
+            pass
+    text = fe.next_text(lang, mt, et, start)
+    await msg.reply_text(text, reply_markup=fe.fly_keyboard(lang))
+    try:
+        db.save_history_turn(cid, "model", text)
+    except Exception as e:
+        log.warning("save first evening turn failed cid=%s: %s", cid, e)

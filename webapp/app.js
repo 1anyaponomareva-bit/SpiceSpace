@@ -1043,7 +1043,9 @@
     html += plField('pl_why', plannerData.why);
     html += plField('pl_identity', plannerData.identity);
     html += plField('pl_week_goal', wk.goal);
-    html += plField('pl_step', wk.step);
+    const stepHead = String(wk.step || '').split(',')[0].trim();
+    // the first evening writes the week goal from the step: no second copy of it
+    if (!(stepHead && String(wk.goal || '').startsWith(stepHead))) html += plField('pl_step', wk.step);
     html += plField('pl_step_min', wk.step_min);
     html += plField('pl_when', [wk.when, wk.weekdays].filter(Boolean).join(', '));
     html += plField('pl_derail', wk.derail);

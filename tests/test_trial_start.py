@@ -20,6 +20,7 @@ def _ns(start: str) -> dict:
         {
             "PAYMENTS_START_DATE": start,
             "trial": __import__("trial"),
+            "fe": __import__("first_evening"),
             "date": date,
             "_profile_local_date": lambda p: date(2026, 12, 1),
         },
