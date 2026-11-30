@@ -3229,10 +3229,13 @@ def _update_today_summary_field(
 
 
 def _touch_user_message_date(chat_id: int, profile: dict | None = None) -> None:
-    """Обновить дату последнего сообщения пользователя (для re-engagement)."""
-    if profile is None:
+    """Обновить дату последнего сообщения пользователя (для re-engagement).
+
+    30.11.2026: callers pass `user_profiles.get(...) or {}`; an empty dict was cached as her profile
+    after a restart (the next lookup saw no language and no flags). Empty means: read it from the DB."""
+    if not profile:
         profile = user_profiles.get(str(chat_id)) or db_store.get_profile(chat_id)
-    if not isinstance(profile, dict):
+    if not isinstance(profile, dict) or not profile:
         return
     today = _profile_local_date(profile).isoformat()
     empty_sent = _serialize_reengagement_sent(_empty_reengagement_sent())
@@ -8009,6 +8012,34 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
         when = str(flags.get("fe_when") or fe.t(lang, "when_default"))
         await context.bot.send_message(chat_id=cid, text=fe.t(lang, "think_reply", when=when))
+        # Anya, 30.11.2026: why not now, with buttons (a typed answer would only get «нужен доступ»)
+        await asyncio.sleep(FE_STOP_Q_DELAY_S)
+        await context.bot.send_message(chat_id=cid, text=fe.t(lang, "stop_q"), reply_markup=fe.stop_keyboard(lang))
+        return
+    if code.startswith("stop:") and code.split(":", 1)[1] in fe.STOP_CODES:
+        why = code.split(":", 1)[1]
+        with suppress(Exception):
+            updated = db_store.mark_cycle_flag(cid, fe.FLAG_STOP_WHY, why)
+            if isinstance(updated, dict):
+                user_profiles[str(cid)] = prof = updated
+        if why == "later":
+            await context.bot.send_message(chat_id=cid, text=fe.t(lang, "stop_later_reply"))
+            return
+        if lava_pay.enabled():
+            with suppress(Exception):
+                await lava_pay.load_offers()
+        plans = lava_pay.available_plans() if lava_pay.enabled() else []
+        prices = {p: lava_pay.shown_price(p, lang) for p in plans}
+        if why == "price":
+            text = fe.t(lang, "stop_price_reply_nonum")
+            per_day = _price_per_day(lang)
+            if per_day:
+                text = fe.t(lang, "stop_price_reply", per_day=per_day)
+        else:
+            text = fe.t(lang, "stop_doubt_reply")
+        markup = fe.offer_keyboard(lang, prices, plans, bonus=bool(fe.bonus_applies(
+            prof.get("cycle_flags") or {}, "3m", today)), think=False) if plans else None
+        await context.bot.send_message(chat_id=cid, text=text, reply_markup=markup)
         return
     if code == "notnow":
         updated = db_store.mark_cycle_flag(cid, fe.FLAG_STOP, today.isoformat())
@@ -8167,6 +8198,20 @@ async def _fe_wait_open(bot, cid: int, lang: str, keyboard) -> None:
         waited += FE_OPEN_POLL_S
     if _fe_mark_go(cid):
         await _fe_after_open(bot, cid, delay=0)
+
+
+FE_STOP_Q_DELAY_S = 2  # «Подумаю»: the kind answer, then the question «what's stopping you»
+
+
+def _price_per_day(lang: str) -> str:
+    """«20 ₽» a day for the month plan (Russian only: rubles are what she pays)."""
+    if not str(lang or "").lower().startswith("ru"):
+        return ""
+    try:
+        rub = float(lava_pay.plan_rub("1m"))
+    except (TypeError, ValueError):
+        return ""
+    return f"{round(rub / 30)} ₽" if rub > 0 else ""
 
 
 FE_OFFER_AFTER_GIFT_S = 300  # Anya, 30.11.2026: 5 minutes with the PDF gift before the offer

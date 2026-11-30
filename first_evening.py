@@ -213,6 +213,27 @@ T = {
         "buy_3m": "3 месяца · {price} + 2 недели в подарок",
         "buy_1m": "Месяц · {price}",
         "think": "Подумаю",
+        # Anya, 30.11.2026: after «Подумаю» a question with buttons (no chat without access): why not now
+        "stop_q": "Можно спрошу? Что сейчас останавливает?",
+        "stop_price": "Дорого",
+        "stop_doubt": "Не уверена, что получится",
+        "stop_later": "Просто не сейчас",
+        "stop_price_reply": (
+            "Понимаю 🤍 Если посчитать, месяц со мной - это около {per_day} в день, меньше чашки кофе. "
+            "За это я каждый день рядом: напоминаю про шаг, подстраиваю план в тяжёлые дни и разбираю "
+            "с тобой каждую неделю. Если решишь, кнопки ниже."
+        ),
+        "stop_price_reply_nonum": (
+            "Понимаю 🤍 Если посчитать, месяц со мной в день стоит меньше чашки кофе. "
+            "За это я каждый день рядом: напоминаю про шаг, подстраиваю план в тяжёлые дни и разбираю "
+            "с тобой каждую неделю. Если решишь, кнопки ниже."
+        ),
+        "stop_doubt_reply": (
+            "Так думают почти все, и это нормально 🤍 Обычно бросают не потому, что не могут, а потому что "
+            "на 3-4 день остаются одни. Для этого я и нужна: шаги по 15 минут, в тяжёлый день хватит минимума, "
+            "а 85% за неделю - уже отлично. Идеально не нужно. Если решишь, кнопки ниже."
+        ),
+        "stop_later_reply": "Хорошо, я не тороплю 🤍 Планер твой, про шаг я напомню. Когда будешь готова, просто напиши мне.",
         "think_reply": (
             "Конечно 🤍 План и планер на эту неделю твои, они никуда не денутся. Пока без доступа я "
             "напоминаю про шаг один раз в день, {when}."
@@ -356,6 +377,27 @@ T = {
         "buy_3m": "3 months · {price} + 2 weeks free",
         "buy_1m": "Month · {price}",
         "think": "I'll think about it",
+        "stop_q": "Can I ask? What's stopping you right now?",
+        "stop_price": "Too expensive",
+        "stop_doubt": "Not sure I can do it",
+        "stop_later": "Just not now",
+        "stop_price_reply": (
+            "I get it 🤍 A month with me comes to about {per_day} a day, less than a coffee. For that I'm with "
+            "you every day: I remind you of your step, adjust the plan on hard days and go through every week "
+            "with you. If you decide, the buttons are below."
+        ),
+        "stop_price_reply_nonum": (
+            "I get it 🤍 A month with me costs less than a coffee a day. For that I'm with you every day: "
+            "I remind you of your step, adjust the plan on hard days and go through every week with you. "
+            "If you decide, the buttons are below."
+        ),
+        "stop_doubt_reply": (
+            "Almost everyone feels that way, and it's okay 🤍 People usually quit not because they can't, but "
+            "because on day 3-4 they're on their own. That's what I'm for: 15-minute steps, the minimum on a "
+            "hard day, and 85% of a week is already great. It doesn't have to be perfect. If you decide, the "
+            "buttons are below."
+        ),
+        "stop_later_reply": "Okay, no rush 🤍 The planner is yours, I'll remind you of your step. When you're ready, just write to me.",
         "think_reply": (
             "Of course 🤍 Your plan and this week's planner are yours, they're not going anywhere. "
             "Without access I remind you about your step once a day, {when}."
@@ -1134,6 +1176,15 @@ def offer_keyboard(lang: str, prices: dict, plans: list[str], *, bonus: bool, th
     if not_now:
         rows.append([InlineKeyboardButton(t(lang, "not_now"), callback_data="fe:notnow")])
     return InlineKeyboardMarkup(rows)
+
+
+STOP_CODES = ("price", "doubt", "later")
+FLAG_STOP_WHY = "fe_stop_why"  # why she did not pay after «Подумаю» (for the funnel)
+
+
+def stop_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton(t(lang, f"stop_{c}"), callback_data=f"fe:stop:{c}")]
+                                 for c in STOP_CODES])
 
 
 def _label_plain(lang: str, plan: str, prices: dict) -> str:
