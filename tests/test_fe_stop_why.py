@@ -127,3 +127,14 @@ class HardDayMinimum(unittest.TestCase):
 
     def test_example_in_the_fix_question_is_small(self):
         self.assertIn("записать одну идею", fe.t("ru", "sum_fix_ask"))
+
+
+class GenderNotFromOthers(unittest.TestCase):
+    def test_masculine_about_the_bot_is_not_her(self):
+        import onboarding_flow as ob
+        turns = [{"role": "user", "content": "Бот продаёт сам, продажи пошли"}]
+        self.assertNotEqual(ob.fe_gender({"name": ""}, turns), "male")
+
+    def test_action_question_needs_examples(self):
+        import onboarding_flow as ob
+        self.assertIn("never ask it without examples", ob.FE_DIG_SYSTEM)

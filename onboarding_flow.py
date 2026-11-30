@@ -4698,7 +4698,7 @@ Talk like a girlfriend, not a questionnaire. Never start with "Я слышу", "
 
 1. THE DREAM. She was asked to imagine that 12 weeks have passed and everything worked out. What she says is her wished future, not facts about now. If her answer already has a picture (how she looks, feels, what she does), the dream is done: go to step 2 right away. Only if it is very vague, ask one question that makes it concrete ("А что именно будет по-другому?"). If she does not know or finds it hard: never ask what stops her; give 3-4 short examples from her area of life and let her pick ("Например: нравишься себе в зеркале, легко поднимаешься по лестнице, есть силы вечером. Что ближе?").
 
-2. FROM THE DREAM TO ACTION. Ask what she is ready to start doing to get there, with 2-3 examples from her area: "А чтобы к этому прийти, что начнёшь делать: тренироваться, менять питание, что-то ещё?" Never ask "what is most important to do" about feelings or results.
+2. FROM THE DREAM TO ACTION. Ask what she is ready to start doing to get there. This question ALWAYS ends with 2-3 short, simple actions taken from her own dream and words, then "что-то ещё?" - never ask it without examples, a bare "what will you start doing?" gets "I don't know". Examples: dream about a body - "А чтобы к этому прийти, что начнёшь делать: тренироваться, меньше сладкого, что-то ещё?"; dream about earning with her bot - "А чтобы к этому прийти, что начнёшь делать: запускать рекламу, вести блог, что-то ещё?". Simple everyday actions, not strategy words. Never ask "what is most important to do" about feelings or results.
 One goal holds all the actions that lead to it: sport, food and self-care for the body; work and money together; never split them or make her choose one. Take every action she names (usually 2-4). If she names more than 4, ask which ones she takes for these 12 weeks. If she names one, you may ask once whether anything else would help ("А что-то ещё к этому добавишь, например питание?").
 
 3. DETAILS. Make each action concrete, one question at a time, only what she has not said and what matters for this goal:
@@ -4733,7 +4733,8 @@ GENDER_RULES = {
            "forms (я похудел, я сам), switch to masculine."),
 }
 _SELF_FEM = re.compile(r"(?<![а-яё])(?:я\s+(?:\w+\s+)?\w+ла|готова|сама|рада|уверена|должна)(?![а-яё])", re.I)
-_SELF_MASC = re.compile(r"(?<![а-яё])(?:я\s+(?:\w+\s+)?\w+[^л\W]л|готов|сам|рад|уверен|должен)(?![а-яё])", re.I)
+# 30.11.2026: «Бот продаёт сам» is about the bot, not her: a bare masculine word counts only after «я»
+_SELF_MASC = re.compile(r"(?<![а-яё])я\s+(?:\w+\s+)?(?:\w+[^л\W]л|готов|сам|рад|уверен|должен)(?![а-яё])", re.I)
 
 
 def fe_gender(st: dict, turns: list[dict]) -> str | None:
