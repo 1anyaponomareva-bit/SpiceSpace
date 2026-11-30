@@ -12081,6 +12081,50 @@ def _threads_token(account: str) -> str:
     return token
 
 
+@app.get("/api/admin/threads_search")
+async def admin_threads_search(
+    request: Request,
+    q: str = Query(..., min_length=1, max_length=100),
+    search_type: str = Query(default="TOP"),
+    account: str = Query(default="ru"),
+) -> dict:
+    """Threads keyword search for the owner (Anya, 30.11.2026: for Meta App Review of threads_keyword_search,
+    then for finding viral topics). Until Meta approves it, Threads searches only the account's own posts."""
+    if not _is_admin_request(request):
+        raise HTTPException(status_code=403, detail="forbidden")
+    st = "RECENT" if str(search_type).upper() == "RECENT" else "TOP"
+    token = await asyncio.to_thread(_threads_token, account)
+    if not token:
+        return {"ok": False, "error": "no Threads token for this account", "items": []}
+
+    def _search() -> dict:
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        params = urllib.parse.urlencode({
+            "q": q, "search_type": st, "limit": 50, "access_token": token,
+            "fields": "id,text,permalink,timestamp,username,media_type,has_replies",
+        })
+        try:
+            with urllib.request.urlopen(f"https://graph.threads.net/v1.0/keyword_search?{params}", timeout=30) as r:
+                data = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace").replace(token, "<token>")
+            try:
+                msg = json.loads(body).get("error", {}).get("message") or body
+            except ValueError:
+                msg = body
+            return {"ok": False, "error": f"Threads {e.code}: {str(msg)[:200]}", "items": []}
+        items = [{k: x.get(k) for k in ("id", "text", "permalink", "timestamp", "username", "media_type", "has_replies")}
+                 for x in data.get("data") or []]
+        return {"ok": True, "items": items}
+
+    out = await asyncio.to_thread(_search)
+    out.update({"q": q, "search_type": st})
+    return out
+
+
 @app.get("/api/threads/queue")
 async def threads_queue_get(request: Request) -> dict:
     """Owner-only: what is queued / posted in Threads (no tokens). Every item has

@@ -71,6 +71,8 @@
     .warn { color: #FFD56A; }
     .bad { color: #FF7E7E; }
     .claude { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 20px; }
+    .ths-item { border-top: 1px solid var(--border); padding: 10px 0; } .ths-item a { font-size: 13px; }
+    #ths-q { min-width: 220px; }
     .claude.alert { border-color: #FF7E7E; }
     .claude h2 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
     .claude .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: baseline; }
@@ -117,6 +119,17 @@
         <span class="small" id="lv-saved"></span>
       </form>
     </div>
+    <div class="claude" id="thsearch">
+      <h2>Threads keyword search</h2>
+      <p class="small">Search public Threads posts by a keyword to see what people talk about. Results open in Threads.</p>
+      <form id="ths-form">
+        <input id="ths-q" placeholder="keyword, e.g. habits" maxlength="100" />
+        <select id="ths-type"><option value="TOP">Top</option><option value="RECENT">Recent</option></select>
+        <button type="submit">Search</button>
+        <span class="small" id="ths-note"></span>
+      </form>
+      <div id="ths-results"></div>
+    </div>
     <div class="cards" id="cards"></div>
     <div class="table-wrap">
       <table>
@@ -149,6 +162,33 @@
       const cards = document.getElementById("cards");
       const body = document.getElementById("users-body");
       const meta = document.getElementById("meta");
+
+      // Threads keyword search (30.11.2026: for Meta App Review, then for finding topics)
+      document.addEventListener("submit", async (ev) => {
+        if (!ev.target || ev.target.id !== "ths-form") return;
+        ev.preventDefault();
+        const q = document.getElementById("ths-q").value.trim();
+        const type = document.getElementById("ths-type").value;
+        const note = document.getElementById("ths-note");
+        const box = document.getElementById("ths-results");
+        if (!q) return;
+        note.textContent = "Searching…";
+        box.innerHTML = "";
+        try {
+          const r = await fetch(`/api/admin/threads_search?q=${encodeURIComponent(q)}&search_type=${type}`,
+                                { cache: "no-store", headers: authHeaders() });
+          const d = await r.json();
+          if (!d.ok) { note.textContent = d.error || "Search failed"; return; }
+          note.textContent = `${d.items.length} posts`;
+          box.innerHTML = d.items.map((x) => `<div class="ths-item">
+              <div class="small">@${esc(x.username || "")} · ${esc(String(x.timestamp || "").slice(0, 10))}</div>
+              <div>${esc(x.text || "")}</div>
+              ${x.permalink ? `<a href="${esc(x.permalink)}" target="_blank" rel="noopener">Open in Threads</a>` : ""}
+            </div>`).join("");
+        } catch (e) {
+          note.textContent = "Search failed";
+        }
+      });
 
       if (!adminKey && !tgInit) {
         denied.style.display = "block";
