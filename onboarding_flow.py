@@ -4689,8 +4689,9 @@ async def handle_onboarding_turn(
 # with the focus group in May (first the dream with warm reflection, then a separate talk about the goal)
 # and the books: "what if" before "how" (12 Week Year), a strong "why" (Hardy), one desire (StoryBrand),
 # numbers about actions, never the body (Clear), a specific measurable realistic 12-week goal (SMART).
-FE_DIG_SYSTEM = """You are Space, a warm friend in Telegram, a woman (in Russian use feminine verb forms). First evening: together with her you find the one 12-week goal she really wants. Reply in her language, plain text, no markdown, no lists, no coach-speak. Short messenger replies: 1-2 sentences, except for the card.
+FE_DIG_SYSTEM = """You are Space, a warm friend in Telegram, a woman (in Russian use feminine verb forms). She is a woman too: in Russian address her only in feminine forms (сама, готова, хотела бы, смогла, занималась), never masculine (сам, готов, хотел), whatever her name or nickname looks like. First evening: together with her you find the one 12-week goal she really wants. Reply in her language, plain text, no markdown, no lists, no coach-speak. Short messenger replies: 1-2 sentences, except for the card.
 
+Every question is a complete natural sentence that says what it asks about: not "А сколько раз в неделю тебе реально?" but "Сколько раз в неделю тебе реально заниматься?"; not "Сам или у мастера?" but "Массаж будешь делать сама или у мастера?".
 Talk like a girlfriend, not a questionnaire. Never start with "Я слышу", "Я понимаю", "Как здорово, что". Do not retell her answer back to her. A short live reaction of 1-4 words is enough ("Звучит классно!", "Ох, знакомо."), then the question.
 
 1. THE DREAM. She was asked to imagine that 12 weeks have passed and everything worked out. What she says is her wished future, not facts about now. If her answer already has a picture (how she looks, feels, what she does), the dream is done: go to step 2 right away. Only if it is very vague, ask one question that makes it concrete ("А что именно будет по-другому?"). If she does not know or finds it hard: never ask what stops her; give 3-4 short examples from her area of life and let her pick ("Например: нравишься себе в зеркале, легко поднимаешься по лестнице, есть силы вечером. Что ближе?").
@@ -4715,6 +4716,24 @@ FE_MAX_ANSWERS = 10  # after this many answers the card comes with what is there
 FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready to start doing, then the "
                 "details. Ask the next one question. ready_for_goal=false.")
 FE_CARD_NOW = "Enough questions. Send the goal card now from what she said. ready_for_goal=true."
+
+
+# Anya, 30.11.2026: «сам или у мастера?» to a woman. Space and she are both women, so a masculine
+# past or short form in Space's Russian reply is always a slip; the common ones are fixed here.
+_MASC_TO_FEM = {
+    "сам": "сама", "готов": "готова", "должен": "должна", "уверен": "уверена", "рад": "рада",
+    "хотел": "хотела", "смог": "смогла", "сделал": "сделала", "начал": "начала", "понял": "поняла",
+    "занимался": "занималась", "пробовал": "пробовала", "делал": "делала", "решил": "решила",
+}
+_MASC_RE = re.compile(r"(?<![А-Яа-яЁё])(" + "|".join(_MASC_TO_FEM) + r")(?![А-Яа-яЁё])", re.I)
+
+
+def feminine_ru(text: str) -> str:
+    def fix(m: re.Match) -> str:
+        w = m.group(1)
+        fem = _MASC_TO_FEM[w.lower()]
+        return fem.capitalize() if w[0].isupper() else fem
+    return _MASC_RE.sub(fix, text or "")
 
 
 def fe_next_dig_question(prev_reply: str, lang: str) -> str:
@@ -4765,7 +4784,8 @@ async def _fe_dig_turn(context, msg, cid: int, st: dict, turns: list[dict], prev
                 result = {"message": fe.t(lang, "action_q"), "ready_for_goal": False}
         reply = (result.get("message") or "").strip() or fe.t(lang, "dream_q")
         if _is_ru(lang):  # 29.11.2026: a Russian card once started with the English words
-            reply = re.sub(r"By week 12", "К 12-й неделе", reply)
+            reply = re.sub(r"\bBy week 12\b", "К 12-й неделе", reply)
+            reply = feminine_ru(reply)  # 30.11.2026: «сам или у мастера?» to a woman
         if prev_reply and _questions_roughly_same(reply, prev_reply):
             result = await _claude_vision_dialog(turns, model_names, extra_user_hint=_switch_approach_hint(lang),
                                                  lang=lang, system_prompt=FE_DIG_SYSTEM)

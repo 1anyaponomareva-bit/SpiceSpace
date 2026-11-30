@@ -65,3 +65,23 @@ class StopWhy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeminineRu(unittest.TestCase):
+    """«сам или у мастера?» to a woman (Anya, 30.11.2026)."""
+
+    def test_masculine_forms_become_feminine(self):
+        import onboarding_flow as ob
+        self.assertEqual(ob.feminine_ru("Массаж будешь делать сам или у мастера?"),
+                         "Массаж будешь делать сама или у мастера?")
+        self.assertEqual(ob.feminine_ru("Ты готов? Рад"), "Ты готова? Рада")
+
+    def test_other_words_stay(self):
+        import onboarding_flow as ob
+        text = "Самостоятельно, самый, готово, радость, сама"
+        self.assertEqual(ob.feminine_ru(text), text)
+
+    def test_english_card_start_is_replaced(self):
+        import inspect
+        import onboarding_flow as ob
+        self.assertNotIn(chr(8), inspect.getsource(ob))
