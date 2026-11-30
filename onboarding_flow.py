@@ -631,6 +631,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "default_goal": "твоя цель",
     "open_spicespace_btn": "Открыть SpiceSpace",
     "planner_btn": "📒 Открыть мой планер",
+    "picture_btn": "🖼 Выбрать картинку",
     "planner_hint": "Твой планер на эту неделю 👇",
     "app_progress_hint": "Твой прогресс 👇",
     "time_update_miniapp": (
@@ -869,6 +870,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "default_goal": "your goal",
     "open_spicespace_btn": "Open SpiceSpace",
     "planner_btn": "📒 Open my planner",
+    "picture_btn": "🖼 Pick a picture",
     "planner_hint": "Your planner for this week 👇",
     "app_progress_hint": "Your progress 👇",
     "time_update_miniapp": (
@@ -956,6 +958,12 @@ def planner_button(base: str, cid: int, lang: str = "en") -> InlineKeyboardButto
     """«Мой планер» (Anya, 29.11.2026): the Mini App opened right on the planner."""
     url = f"{mini_app_webapp_url(base, cid, lang)}&tab=planner"
     return InlineKeyboardButton(s("planner_btn", lang), web_app=WebAppInfo(url=url))
+
+
+def picture_button(base: str, cid: int, lang: str = "en") -> InlineKeyboardButton:
+    """Anya, 30.11.2026: the home page with the picture picker open (the planner button skips home)."""
+    url = f"{mini_app_webapp_url(base, cid, lang)}&tab=home&pick=1"
+    return InlineKeyboardButton(s("picture_btn", lang), web_app=WebAppInfo(url=url))
 
 
 def _mini_app_root_needs_webapp_suffix(root: str) -> bool:

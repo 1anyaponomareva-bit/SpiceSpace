@@ -8295,7 +8295,7 @@ async def _fe_step3(bot, cid: int, lang: str, with_program: bool = True) -> None
         return
     _fe_mark(cid, "fe_wait")
     base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
-    kb = InlineKeyboardMarkup([[ob.planner_button(base, cid, lang)]])
+    kb = InlineKeyboardMarkup([[ob.planner_button(base, cid, lang)], [ob.picture_button(base, cid, lang)]])
     key = "planner_ready_prog" if with_program else "planner_ready"
     await bot.send_message(chat_id=cid, text=fe.t(lang, key), reply_markup=kb)
     asyncio.create_task(_fe_wait_open(bot, cid, lang, kb))

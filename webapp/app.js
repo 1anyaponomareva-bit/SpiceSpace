@@ -2228,6 +2228,8 @@
     applyLanguageFromProfile(profile);
     showMain();
     if (new URLSearchParams(window.location.search).get('tab') === 'planner') switchTab('calendar');
+    // 30.11.2026: «🖼 Выбрать картинку» after the first evening opens the home page with the picker
+    if (new URLSearchParams(window.location.search).get('pick') === '1') setTimeout(openStickerSheet, 700);
     const streakP = markStreakOnOpen();
     checkMilestone();
     tasks = await tasksP;

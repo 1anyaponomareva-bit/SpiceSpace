@@ -171,10 +171,12 @@ T = {
         "planner_ready": (
             "Твой план на эту неделю уже в приложении 📱 Там ты будешь каждый день отмечать шаги, "
             "первый день уже отмечен 🤍\n\nОткрой планер по кнопке ниже - как откроешь, через минуту я напишу, что дальше."
+            "\n\nА ещё на главной можно украсить планер: поставь картинку, которая вдохновляет. Свою или из тех, что уже есть 🖼"
         ),
         "planner_ready_prog": (
             "Твой план на эту неделю и программа уже в приложении 📱 Там ты будешь каждый день отмечать шаги, "
             "первый день уже отмечен 🤍\n\nОткрой планер по кнопке ниже - как откроешь, через минуту я напишу, что дальше."
+            "\n\nА ещё на главной можно украсить планер: поставь картинку, которая вдохновляет. Свою или из тех, что уже есть 🖼"
         ),
         # Anya, 30.11.2026: the planner and the PDF gift in one message; nudges until she opens the planner
         "gift_with_pdf": (
@@ -365,10 +367,12 @@ T = {
         "planner_ready": (
             "This week's plan is already in the app 📱 That's where you'll mark your steps every day, "
             "day one is already marked 🤍\n\nOpen the planner with the button below - once you do, I'll write what's next in a minute."
+            "\n\nYou can also decorate the planner on the home page: put up a picture that inspires you. Your own or one of ours 🖼"
         ),
         "planner_ready_prog": (
             "This week's plan and the program are already in the app 📱 That's where you'll mark your steps every day, "
             "day one is already marked 🤍\n\nOpen the planner with the button below - once you do, I'll write what's next in a minute."
+            "\n\nYou can also decorate the planner on the home page: put up a picture that inspires you. Your own or one of ours 🖼"
         ),
         "gift_with_pdf": (
             "Done, your plan is ready 🎁\n\n"
