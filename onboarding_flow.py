@@ -199,13 +199,15 @@ GREETING_NEW_EN = (
     "What's your name?"
 )
 AGE_NOTE_RU = (
-    "И ещё коротко, чтобы было честно 🤍 Я ИИ, не психолог и не врач: со здоровьем и тяжёлыми "
-    "состояниями - к специалисту, а я рядом с целью и маленькими шагами. "
+    "И ещё коротко, чтобы было честно 🤍 Я ИИ, не психолог и не врач: не лечу и не ставлю диагнозы, "
+    "если что-то болит или очень тяжело на душе - к специалисту. А с привычками и целью - тренировки, "
+    "питание, уход, деньги, работа - это ко мне. "
     "И Спейс - для тех, кому уже есть 18. Если тебе меньше, напиши мне об этом, ладно?"
 )
 AGE_NOTE_EN = (
-    "One more quick thing, to be honest with you 🤍 I'm an AI, not a therapist or a doctor: for health "
-    "or anything heavy, please see a specialist, and I'm here for your goal and the small steps. "
+    "One more quick thing, to be honest with you 🤍 I'm an AI, not a therapist or a doctor: I don't treat "
+    "or diagnose, so if something hurts or feels really heavy, please see a specialist. Habits and your goal - "
+    "workouts, food, self-care, money, work - that's me. "
     "And Space is for people who are 18+. If you're younger, just tell me, okay?"
 )
 SOURCE_THANKS_RU = "Спасибо 🤍"
