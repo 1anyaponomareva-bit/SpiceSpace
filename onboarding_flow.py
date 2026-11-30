@@ -4689,14 +4689,14 @@ async def handle_onboarding_turn(
 # with the focus group in May (first the dream with warm reflection, then a separate talk about the goal)
 # and the books: "what if" before "how" (12 Week Year), a strong "why" (Hardy), one desire (StoryBrand),
 # numbers about actions, never the body (Clear), a specific measurable realistic 12-week goal (SMART).
-FE_DIG_SYSTEM = """You are Space, a warm friend in Telegram, a woman (in Russian use feminine verb forms). She is a woman too: in Russian address her only in feminine forms (сама, готова, хотела бы, смогла, занималась), never masculine (сам, готов, хотел), whatever her name or nickname looks like. First evening: together with her you find the one 12-week goal she really wants. Reply in her language, plain text, no markdown, no lists, no coach-speak. Short messenger replies: 1-2 sentences, except for the card.
+FE_DIG_SYSTEM = """You are Space, a warm friend in Telegram, a woman (in Russian use feminine verb forms). [[GENDER]] First evening: together with her you find the one 12-week goal she really wants. Reply in her language, plain text, no markdown, no lists, no coach-speak. Short messenger replies: 1-2 sentences, except for the card.
 
 Every question is a complete natural sentence that says what it asks about: not "А сколько раз в неделю тебе реально?" but "Сколько раз в неделю тебе реально заниматься?"; not "Сам или у мастера?" but "Массаж будешь делать сама или у мастера?".
 Talk like a girlfriend, not a questionnaire. Never start with "Я слышу", "Я понимаю", "Как здорово, что". Do not retell her answer back to her. A short live reaction of 1-4 words is enough ("Звучит классно!", "Ох, знакомо."), then the question.
 
 1. THE DREAM. She was asked to imagine that 12 weeks have passed and everything worked out. What she says is her wished future, not facts about now. If her answer already has a picture (how she looks, feels, what she does), the dream is done: go to step 2 right away. Only if it is very vague, ask one question that makes it concrete ("А что именно будет по-другому?"). If she does not know or finds it hard: never ask what stops her; give 3-4 short examples from her area of life and let her pick ("Например: нравишься себе в зеркале, легко поднимаешься по лестнице, есть силы вечером. Что ближе?").
 
-2. FROM THE DREAM TO ACTION. Ask what she is ready to start doing to get there, with 2-3 examples from her area: "А чтобы к этому прийти, что ты готова начать делать: тренироваться, менять питание, что-то ещё?" Never ask "what is most important to do" about feelings or results.
+2. FROM THE DREAM TO ACTION. Ask what she is ready to start doing to get there, with 2-3 examples from her area: "А чтобы к этому прийти, что начнёшь делать: тренироваться, менять питание, что-то ещё?" Never ask "what is most important to do" about feelings or results.
 One goal holds all the actions that lead to it: sport, food and self-care for the body; work and money together; never split them or make her choose one. Take every action she names (usually 2-4). If she names more than 4, ask which ones she takes for these 12 weeks. If she names one, you may ask once whether anything else would help ("А что-то ещё к этому добавишь, например питание?").
 
 3. DETAILS. Make each action concrete, one question at a time, only what she has not said and what matters for this goal:
@@ -4718,8 +4718,39 @@ FE_TOO_EARLY = ("Too early for the card: first the dream, then what she is ready
 FE_CARD_NOW = "Enough questions. Send the goal card now from what she said. ready_for_goal=true."
 
 
-# Anya, 30.11.2026: «сам или у мастера?» to a woman. Space and she are both women, so a masculine
-# past or short form in Space's Russian reply is always a slip; the common ones are fixed here.
+# Anya, 30.11.2026: «сам или у мастера?» to a woman; but men come too, so the gender is the one the
+# person uses about themself (or the name), feminine only when nothing tells (most users are women).
+GENDER_RULES = {
+    "female": ("The person is a woman: in Russian address her only in feminine forms (сама, готова, "
+               "хотела бы, смогла), never masculine."),
+    "male": ("The person is a man, although this prompt says \"she\": in Russian address him only in masculine "
+             "forms (сам, готов, хотел бы, смог), never feminine. You yourself stay a woman (о себе: сделала)."),
+    None: ("It is not clear yet whether the person is a woman or a man. In Russian prefer wording without "
+           "gender (что начнёшь делать, хочется ли тебе, а не готова / готов). If a gendered form cannot be "
+           "avoided, use feminine (most people here are women); once they write about themself in masculine "
+           "forms (я похудел, я сам), switch to masculine."),
+}
+_SELF_FEM = re.compile(r"(?<![а-яё])(?:я\s+(?:\w+\s+)?\w+ла|готова|сама|рада|уверена|должна)(?![а-яё])", re.I)
+_SELF_MASC = re.compile(r"(?<![а-яё])(?:я\s+(?:\w+\s+)?\w+[^л\W]л|готов|сам|рад|уверен|должен)(?![а-яё])", re.I)
+
+
+def fe_gender(st: dict, turns: list[dict]) -> str | None:
+    """"female" / "male" from how the person writes about themself, else from the name; None = unknown."""
+    said = " ".join(str(t.get("content") or "") for t in turns if t.get("role") == "user").lower()
+    fem, masc = len(_SELF_FEM.findall(said)), len(_SELF_MASC.findall(said))
+    if fem != masc:
+        return "female" if fem > masc else "male"
+    try:
+        from prompts import user_gender
+        return user_gender({"name": st.get("name") or "", "language_code": "ru"})
+    except Exception:
+        return None
+
+
+def fe_dig_system(st: dict, turns: list[dict]) -> str:
+    return FE_DIG_SYSTEM.replace("[[GENDER]]", GENDER_RULES[fe_gender(st, turns)])
+
+
 _MASC_TO_FEM = {
     "сам": "сама", "готов": "готова", "должен": "должна", "уверен": "уверена", "рад": "рада",
     "хотел": "хотела", "смог": "смогла", "сделал": "сделала", "начал": "начала", "понял": "поняла",
@@ -4776,19 +4807,20 @@ async def _fe_dig_turn(context, msg, cid: int, st: dict, turns: list[dict], prev
     hint = FE_CARD_NOW if answers >= FE_MAX_ANSWERS else ""
     async with typing_while(context.bot, cid):
         result = await _claude_vision_dialog(turns, model_names, extra_user_hint=hint, lang=lang,
-                                             system_prompt=FE_DIG_SYSTEM)
+                                             system_prompt=fe_dig_system(st, turns))
         if result.get("ready_for_goal") and answers < FE_MIN_ANSWERS:
             result = await _claude_vision_dialog(turns, model_names, extra_user_hint=FE_TOO_EARLY, lang=lang,
-                                                 system_prompt=FE_DIG_SYSTEM)
+                                                 system_prompt=fe_dig_system(st, turns))
             if result.get("ready_for_goal"):
                 result = {"message": fe.t(lang, "action_q"), "ready_for_goal": False}
         reply = (result.get("message") or "").strip() or fe.t(lang, "dream_q")
         if _is_ru(lang):  # 29.11.2026: a Russian card once started with the English words
             reply = re.sub(r"\bBy week 12\b", "К 12-й неделе", reply)
-            reply = feminine_ru(reply)  # 30.11.2026: «сам или у мастера?» to a woman
+            if fe_gender(st, turns) != "male":  # 30.11.2026: «сам или у мастера?» to a woman
+                reply = feminine_ru(reply)
         if prev_reply and _questions_roughly_same(reply, prev_reply):
             result = await _claude_vision_dialog(turns, model_names, extra_user_hint=_switch_approach_hint(lang),
-                                                 lang=lang, system_prompt=FE_DIG_SYSTEM)
+                                                 lang=lang, system_prompt=fe_dig_system(st, turns))
             reply = (result.get("message") or "").strip() or reply
     turns.append({"role": "assistant", "content": reply[:2000]})
     if result.get("ready_for_goal"):

@@ -85,3 +85,27 @@ class FeminineRu(unittest.TestCase):
         import inspect
         import onboarding_flow as ob
         self.assertNotIn(chr(8), inspect.getsource(ob))
+
+
+class GoalTalkGender(unittest.TestCase):
+    """Anya, 30.11.2026: men come too - the gender the person uses about themself, else the name."""
+
+    def _g(self, name, *said):
+        import onboarding_flow as ob
+        return ob.fe_gender({"name": name}, [{"role": "user", "content": x} for x in said])
+
+    def test_own_words_win(self):
+        self.assertEqual(self._g("kitty", "я похудел на 4 кг"), "male")
+        self.assertEqual(self._g("kitty", "Я похудела, тело подтянутое"), "female")
+        self.assertEqual(self._g("Саша", "я сам хочу в зал"), "male")
+
+    def test_name_when_words_say_nothing(self):
+        self.assertEqual(self._g("Дима", "хочу похудеть"), "male")
+        self.assertEqual(self._g("Аня", "хочу похудеть"), "female")
+
+    def test_unknown_asks_for_neutral_wording(self):
+        import onboarding_flow as ob
+        system = ob.fe_dig_system({"name": "kot_88"}, [{"role": "user", "content": "хочу закрыть кредитку"}])
+        self.assertIn("without gender", system)
+        self.assertNotIn("[[GENDER]]", system)
+        self.assertIn("is a man", ob.fe_dig_system({"name": "Дима"}, []))
