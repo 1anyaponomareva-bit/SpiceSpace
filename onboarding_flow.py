@@ -494,6 +494,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "reminder_set": "Напомню в",
     "invalid_time": "Напиши время в формате ЧЧ:ММ — например, 14:00. Или «нет».",
     "onboarding_reminder": "ты там? Осталось буквально пара вопросов 💙",
+    "onboarding_reminder_wait": "я тебя жду 🤍 Осталось всего несколько шагов, и твой план будет готов.",
     "onboarding_reminder_noname": "Привет 🤍 Напиши, как тебя зовут, и начнём с одной твоей цели",
     "week_locked": (
         "Одна цель на 12 недель — это правило, не рекомендация. "
@@ -737,6 +738,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "reminder_set": "I'll remind you at",
     "invalid_time": "Write the time in HH:MM format — for example, 14:00. Or 'no'.",
     "onboarding_reminder": "you there? Just a couple more questions 💙",
+    "onboarding_reminder_wait": "I'm waiting for you 🤍 Just a few steps left and your plan will be ready.",
     "onboarding_reminder_noname": "Hi 🤍 Tell me your name and we'll start with one goal of yours",
     "week_locked": (
         "One goal for 12 weeks — that's the rule, not a suggestion. "

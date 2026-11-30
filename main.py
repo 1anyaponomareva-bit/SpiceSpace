@@ -1491,6 +1491,7 @@ def _fix_guessed_timezones() -> int:
 
 REMINDER_RESTORE_HOURS = 30
 ONBOARDING_REMINDER_MAX_IDLE_MIN = 24 * 60
+ONBOARDING_REMINDER_FIRST_MIN = 15  # Anya, 30.11.2026: «я тебя жду, осталось всего несколько шагов»
 reminder_flows_restored: list[bool] = []
 
 
@@ -3982,10 +3983,14 @@ async def _fe_end_in_progress(msg, cid: int, profile: dict, lang: str) -> bool:
         if bot is not None:
             asyncio.create_task(_fe_step2(bot, cid))
         return True
-    if flags.get("fe_prog") and not flags.get("fe_prog_ok"):  # step 2: words under the program = a change
+    if flags.get("fe_prog") and not flags.get("fe_prog_ok"):  # step 2: «да» = accept, other words = a change
         text = str(getattr(msg, "text", "") or "").strip()
         if text and bot is not None:
-            await _fe_program_edit(bot, cid, lang, text)
+            if fe.agrees(text):
+                _fe_mark(cid, "fe_prog_ok")
+                await _fe_step3(bot, cid, lang)
+            else:
+                await _fe_program_edit(bot, cid, lang, text)
         return True
     if not flags.get("fe_wait"):
         return True  # between the steps: the next message is on its way
@@ -8273,9 +8278,10 @@ async def _fe_step2(bot, cid: int) -> None:
             prof, flags = _fe_fresh(cid)
             prog = _fe_program_of(flags)
         if prog:
-            await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}",
+            await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}\n\n{fe.t(lang, 'prog_q')}",
                                    reply_markup=fe.program_keyboard(lang))
             _fe_mark(cid, "fe_prog")
+            asyncio.create_task(_fe_prog_nudge(bot, cid, lang))
             return
         await _fe_step3(bot, cid, lang, with_program=False)
     except Exception as e:
@@ -8305,8 +8311,21 @@ async def _fe_program_edit(bot, cid: int, lang: str, edit: str) -> None:
     new = await fe.program_edit(current, edit, models, lang) if current else ""
     if new:
         _fe_save_program(cid, flags, new)
-    await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'prog_edited')}\n\n{new or current}",
+    await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'prog_edited')}\n\n{new or current}\n\n"
+                                             f"{fe.t(lang, 'prog_q_again')}",
                            reply_markup=fe.program_keyboard(lang))
+
+
+FE_PROG_NUDGE_S = 600  # the program without an answer for 10 minutes: one «я тебя жду»
+
+
+async def _fe_prog_nudge(bot, cid: int, lang: str) -> None:
+    await asyncio.sleep(FE_PROG_NUDGE_S)
+    _prof, flags = _fe_fresh(cid)
+    if flags.get("fe_prog_ok") or flags.get("fe_wait") or flags.get("fe_offer"):
+        return
+    with suppress(Exception):
+        await bot.send_message(chat_id=cid, text=fe.t(lang, "prog_nudge"), reply_markup=fe.program_keyboard(lang))
 
 
 FE_STOP_Q_DELAY_S = 2  # «Подумаю»: the kind answer, then the question «what's stopping you»
@@ -11432,6 +11451,7 @@ async def _bootstrap_bot() -> None:
                 continue
             if st.get("reminder_sent"):
                 continue
+            first_done = bool(st.get("reminder_wait_sent"))  # 30.11.2026: «я тебя жду» after 15 min
             step = st.get("step")
             if step in (ob.OB_DONE, None):
                 continue
@@ -11465,7 +11485,7 @@ async def _bootstrap_bot() -> None:
                 minutes_idle = (datetime.now() - last_activity).total_seconds() / 60
             else:
                 minutes_idle = (now - last_activity).total_seconds() / 60
-            if minutes_idle < 120:
+            if minutes_idle < (120 if first_done else ONBOARDING_REMINDER_FIRST_MIN):
                 continue
             if minutes_idle > ONBOARDING_REMINDER_MAX_IDLE_MIN:
                 continue  # stalled days ago: the win-back messages take it from here
@@ -11477,10 +11497,13 @@ async def _bootstrap_bot() -> None:
                 if no_name:
                     text = ob.s("onboarding_reminder_noname", lang)
                 else:
-                    reminder = ob.s("onboarding_reminder", lang)
+                    reminder = ob.s("onboarding_reminder" if first_done else "onboarding_reminder_wait", lang)
                     text = f"{name}, {reminder}" if name else names.cap(reminder)
                 await bot.send_message(chat_id=cid, text=text)
-                st["reminder_sent"] = True
+                if no_name or first_done:
+                    st["reminder_sent"] = True
+                else:
+                    st["reminder_wait_sent"] = True
                 _persist_cid_flow(cid)  # so a restart doesn't send it twice
             except Exception as e:
                 log.warning("onboarding_reminder failed cid=%s: %s", cid, e)

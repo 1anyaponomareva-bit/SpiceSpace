@@ -165,6 +165,9 @@ T = {
         "prog_edit": "✏️ Изменить",
         "prog_edit_ask": "Напиши, что поменять в программе 🤍 Например: «без прыжков» или «добавь растяжку».",
         "prog_edited": "Поправила 👇",
+        "prog_q": "Подходит такая программа? Напиши «да» или что поменять 🤍",
+        "prog_q_again": "Так подходит? Если да, напиши «да» 🤍",
+        "prog_nudge": "Я тебя жду 🤍 Программа подходит? Напиши «да» или что поменять, осталось совсем чуть-чуть.",
         "planner_ready": (
             "Твой план на эту неделю уже в приложении 📱 Там ты будешь каждый день отмечать шаги, "
             "первый день уже отмечен 🤍\n\nОткрой планер по кнопке ниже - как откроешь, через минуту я напишу, что дальше."
@@ -356,6 +359,9 @@ T = {
         "prog_edit": "✏️ Change",
         "prog_edit_ask": "Tell me what to change in the program 🤍 For example: «no jumping» or «add stretching».",
         "prog_edited": "Updated 👇",
+        "prog_q": "Does this program work for you? Write «yes» or what to change 🤍",
+        "prog_q_again": "Does it work now? If yes, write «yes» 🤍",
+        "prog_nudge": "I'm waiting for you 🤍 Does the program work? Write «yes» or what to change, just a little left.",
         "planner_ready": (
             "This week's plan is already in the app 📱 That's where you'll mark your steps every day, "
             "day one is already marked 🤍\n\nOpen the planner with the button below - once you do, I'll write what's next in a minute."
@@ -650,6 +656,23 @@ async def program_edit(current: str, edit: str, model_names: list[str], lang: st
               f"Her correction: {edit}")
     out = await _ask_model(_PROGRAM_EDIT_SYSTEM, prompt, model_names, "onb_fe_program_edit", max_tokens=1200)
     return str(out.get("program") or "").strip()[:1500]
+
+
+_AGREE_RE = re.compile(
+    r"^\W*(да+|ага|угу|ок|окей|ok|okay|yes|yep|sure|подходит|устраивает|норм|нормально|супер|отлично|класс|"
+    r"хорошо|принимаю|согласна|согласен|давай|го|идеально|то что надо|👍|✅|❤️|🔥)\b", re.I)
+_CHANGE_RE = re.compile(r"\bно\b|\bбез\b|добав|убер|убра|измен|поменя|замен|вместо|меньше|больше|\bне\b|but|without|"
+                        r"add|remove|change|less|more|instead", re.I)
+
+
+def agrees(text: str) -> bool:
+    """«да», «подходит», «ок», «👍» under the program = «Принимаю ✅»; «да, но без прыжков» is a change."""
+    t = str(text or "").strip()
+    if not t or len(t.split()) > 6:
+        return False
+    if t.strip(" !.") and all(ch in "👍✅❤️🔥👌🙌💯 !." for ch in t):  # an emoji alone
+        return True
+    return bool(_AGREE_RE.search(t)) and not _CHANGE_RE.search(t)
 
 
 def next_keyboard(lang: str) -> InlineKeyboardMarkup:

@@ -211,3 +211,40 @@ class ProgramLines(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProgramWords(unittest.TestCase):
+    """Anya, 30.11.2026: «да» under the program works like «Принимаю», other words are a change."""
+
+    def test_agrees(self):
+        fe = ob.fe
+        for t in ("да", "Да!", "ок", "подходит", "👍", "супер спасибо", "давай"):
+            self.assertTrue(fe.agrees(t), t)
+        for t in ("да, но без прыжков", "без прыжков", "добавь растяжку", "норм, только меньше", "🤔"):
+            self.assertFalse(fe.agrees(t), t)
+
+    def test_yes_under_the_program_goes_to_the_planner(self):
+        import main
+        flags = {"fe_end": "x", "fe_next": "x", "fe_prog": "x", main.fe.FLAG: "2026-11-30",
+                 "planner": json.dumps({"program": "1. Мостик"})}
+        bot = mock.AsyncMock()
+        msg = SimpleNamespace(text="да", get_bot=lambda: bot)
+
+        def mark(cid, key, value=None):
+            flags[key] = value
+
+        prof = lambda cid=None: {"language_code": "ru", "cycle_flags": dict(flags)}  # noqa: E731
+        with mock.patch.object(main.db_store, "get_profile", side_effect=prof), \
+             mock.patch.object(main.db_store, "mark_cycle_flag", side_effect=mark), \
+             mock.patch.object(main, "_fe_wait_open", new=mock.AsyncMock()), \
+             mock.patch.object(main.asyncio, "create_task", side_effect=lambda c: c.close()):
+            out = asyncio.run(main._fe_end_in_progress(msg, 7, prof(), "ru"))
+        self.assertTrue(out)
+        self.assertIn("fe_prog_ok", flags)
+        self.assertIn("fe_wait", flags)
+        self.assertEqual(bot.send_message.await_args.kwargs["text"], main.fe.t("ru", "planner_ready_prog"))
+
+
+class StalledOnboarding(unittest.TestCase):
+    def test_wait_text_exists(self):
+        self.assertIn("я тебя жду", ob.s("onboarding_reminder_wait", "ru"))
