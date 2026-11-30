@@ -248,3 +248,33 @@ class ProgramWords(unittest.TestCase):
 class StalledOnboarding(unittest.TestCase):
     def test_wait_text_exists(self):
         self.assertIn("я тебя жду", ob.s("onboarding_reminder_wait", "ru"))
+
+
+class PictureAfterOffer(unittest.TestCase):
+    """Anya, 30.11.2026: one message - one action; the picture comes on its own after the offer."""
+
+    def test_picture_message_once_with_one_button(self):
+        import main
+        flags = {}
+
+        def mark(cid, key, value=None):
+            flags[key] = value
+
+        async def no_sleep(_s):
+            return None
+
+        bot = mock.AsyncMock()
+        with mock.patch.object(main.db_store, "get_profile", side_effect=lambda cid: {"cycle_flags": dict(flags)}), \
+             mock.patch.object(main.db_store, "mark_cycle_flag", side_effect=mark), \
+             mock.patch.object(main.asyncio, "sleep", no_sleep):
+            asyncio.run(main._fe_picture_later(bot, 7, "ru"))
+            asyncio.run(main._fe_picture_later(bot, 7, "ru"))
+        self.assertEqual(bot.send_message.await_count, 1)
+        kw = bot.send_message.await_args.kwargs
+        self.assertEqual(kw["text"], main.fe.t("ru", "picture_offer"))
+        rows = kw["reply_markup"].inline_keyboard
+        self.assertEqual(len(rows), 1)
+        self.assertIn("pick=1", rows[0][0].web_app.url)
+
+    def test_app_message_has_only_the_planner(self):
+        self.assertNotIn("картинк", ob.fe.t("ru", "planner_ready_prog"))

@@ -8130,6 +8130,7 @@ async def _fe_fly(bot, cid: int) -> None:
             _pay_mark(cid, "open", user_profiles.get(str(cid)) or prof)
             with suppress(Exception):
                 db_store.mark_cycle_flag(cid, "fe_offer", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            asyncio.create_task(_fe_picture_later(bot, cid, lang))
         except Exception as e:
             log.warning("first evening offer failed cid=%s: %s", cid, e)
 
@@ -8326,6 +8327,22 @@ async def _fe_prog_nudge(bot, cid: int, lang: str) -> None:
         return
     with suppress(Exception):
         await bot.send_message(chat_id=cid, text=fe.t(lang, "prog_nudge"), reply_markup=fe.program_keyboard(lang))
+
+
+FE_PICTURE_AFTER_OFFER_S = 600  # Anya, 30.11.2026: the picture - its own message, after the offer
+
+
+async def _fe_picture_later(bot, cid: int, lang: str) -> None:
+    """«Хочешь украсить свой планер?» with one button that opens the home page with the picker."""
+    await asyncio.sleep(FE_PICTURE_AFTER_OFFER_S)
+    _prof, flags = _fe_fresh(cid)
+    if flags.get("fe_pic"):
+        return
+    _fe_mark(cid, "fe_pic")
+    base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
+    with suppress(Exception):
+        await bot.send_message(chat_id=cid, text=fe.t(lang, "picture_offer"),
+                               reply_markup=InlineKeyboardMarkup([[ob.picture_button(base, cid, lang)]]))
 
 
 FE_STOP_Q_DELAY_S = 2  # «Подумаю»: the kind answer, then the question «what's stopping you»
