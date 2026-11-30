@@ -278,3 +278,26 @@ class PictureAfterOffer(unittest.TestCase):
 
     def test_app_message_has_only_the_planner(self):
         self.assertNotIn("картинк", ob.fe.t("ru", "planner_ready_prog"))
+
+
+class SecondRunToday(unittest.TestCase):
+    """Anya, 30.11.2026 17:07: the second run of the evening got stuck after the PDF."""
+
+    def test_new_evening_forgets_the_last_run(self):
+        import main
+        main._fe_step2_ids.add(7)
+        main._fe_go_ids.add(7)
+        main._fe_new_evening(7)
+        self.assertNotIn(7, main._fe_step2_ids)
+        self.assertNotIn(7, main._fe_go_ids)
+
+    def test_completion_calls_it(self):
+        new = mock.Mock()
+        bot = mock.AsyncMock()
+        ctx = SimpleNamespace(bot=bot, bot_data={"fe_new": new, "fe_pdf": mock.AsyncMock(return_value=True),
+                                                 "fe_gift_timer": mock.AsyncMock()})
+        with mock.patch.object(ob.db, "mark_cycle_flag"), mock.patch.object(ob.db, "patch_daily_summary"), \
+             mock.patch.object(ob, "FE_BACKGROUND", False):
+            asyncio.run(ob._complete_first_evening(ctx, mock.AsyncMock(), 7, {"fe_data": {"goal": "x", "step": "y"}},
+                                                   {"main_goal": "x"}, {}, "ru", ZoneInfo("Europe/Moscow"), False))
+        new.assert_called_once_with(7)

@@ -8252,6 +8252,12 @@ def _fe_save_program(cid: int, flags: dict, prog: str) -> None:
     _fe_mark(cid, "planner", json.dumps(fields, ensure_ascii=False))
 
 
+def _fe_new_evening(cid: int) -> None:
+    """A new first evening (she went through it again): forget the in-memory marks of the last one."""
+    _fe_step2_ids.discard(int(cid))
+    _fe_go_ids.discard(int(cid))
+
+
 async def _fe_gift_timer(bot, cid: int) -> None:
     """«Идём дальше» not tapped: step 2 comes by itself after 1.5 minutes."""
     await asyncio.sleep(FE_GIFT_AUTO_S)
@@ -11089,6 +11095,7 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["fe_pdf"] = _fe_send_pdf_gift  # the PDF gift with the planner button
     telegram_app.bot_data["fe_gift_timer"] = _fe_gift_timer  # «Идём дальше» by itself after 1.5 min
     telegram_app.bot_data["fe_step2"] = _fe_step2  # no PDF (English): the program / the planner at once
+    telegram_app.bot_data["fe_new"] = _fe_new_evening  # a new first evening clears the marks of the last one
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
     telegram_app.bot_data["after_weekly_goal_saved"] = _after_weekly_goal_saved

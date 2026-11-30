@@ -4894,6 +4894,9 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
     # with «Идём дальше»; it goes on by itself after 1.5 minutes. Then the program to accept, then the
     # planner in the app, and a minute after she opens it, the offer.
     model_names = context.bot_data.get("claude_model_names") or []
+    new_fn = context.bot_data.get("fe_new")
+    if callable(new_fn):  # 30.11.2026: a second run today kept the marks of the first one in memory
+        new_fn(cid)
     for key, value in (("fe_end", datetime.now(timezone.utc).isoformat(timespec="seconds")),
                        ("fe_prog_need", "1" if data.get("program_need") else "")):
         if not value:
