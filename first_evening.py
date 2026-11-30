@@ -98,7 +98,7 @@ T = {
         "sum_min": "🌙 В тяжёлый день\n{step_min}",
         "sum_why": "🤍 Зачем\n{why}",
         "sum_q": "Всё так?",
-        "sum_fix_ask": "Напиши, что поправить 🤍 Например: «в тяжёлый день: написать сценарий» или «убери рекламу».",
+        "sum_fix_ask": "Напиши, что поправить 🤍 Например: «в тяжёлый день: записать одну идею для ролика» или «убери рекламу».",
         "hard_day_word": "В тяжёлый день",
         "why_identity": (
             "Записала главное:\n\n"
@@ -283,7 +283,7 @@ T = {
         "sum_min": "🌙 On a hard day\n{step_min}",
         "sum_why": "🤍 Why\n{why}",
         "sum_q": "Is that right?",
-        "sum_fix_ask": "Tell me what to change 🤍 For example: «on a hard day: write a script» or «drop the ads».",
+        "sum_fix_ask": "Tell me what to change 🤍 For example: «on a hard day: note down one video idea» or «drop the ads».",
         "hard_day_word": "On a hard day",
         "why_identity": (
             "Here's the main thing:\n\n"
@@ -503,7 +503,7 @@ Never invent facts. Use her language."""
 _VERSIONS_SYSTEM = """Make two versions of one regular step. Reply with JSON only:
 {"step": "...", "step_min": "...", "prep": ["...", "..."]}
 step: the action as she agreed, short (up to 7 words), infinitive in Russian, without the duration.
-step_min: the smallest version of her plan, about 2 minutes, built only from actions she named in the talk (up to 10 words). Never invent a task she did not mention or said is already done.
+step_min: what she does on a hard day with zero energy: the first 2 minutes of her main action, "open it and start" (the 2-minute rule), up to 10 words. One action, never two joined with «или» / "or". Never the whole action (not "one video", "one workout", "one call", not filming, a full workout or a meeting), nothing that needs preparation or other people, and not something her plan already has on other days. Stay in the topic of her action. Examples: "открыть заметку и записать одну идею для ролика", "посмотреть отснятое и выбрать один кусок", "надеть кроссовки и выйти на крыльцо", "сделать 5 приседаний", "записать одну трату", "прочитать одну страницу". Never invent a task she said is already done.
 prep: 1-2 things she can get ready tonight so the step is in plain sight tomorrow (up to 5 words each, like "положить коврик у кровати").
 Keep her words. Never add bans, numbers she did not give, or advice. Use her language."""
 
@@ -620,7 +620,7 @@ _EDIT_SYSTEM = """She asked to change her weekly plan. Apply her correction exac
 Reply with JSON only: {"tactics": ["...", "..."], "step": "...", "step_min": "..."}
 tactics: the plan items after her correction (same format: infinitive with how often and how long, up to 10 words each); empty list if the plan has one action.
 step: the main action, infinitive, without numbers, up to 7 words.
-step_min: what she does on a hard day. If she told it, use her own words (several things joined with «или»), up to 12 words.
+step_min: what she does on a hard day, up to 12 words, one action, never several joined with «или». If she gave her own words for it, use them (if she named several, the easiest one). If she only said the minimum is too hard or wrong without giving her own, make a new one: the first 2 minutes of her main action ("open it and start"), never the whole action, nothing that needs preparation or other people, e.g. "открыть заметку и записать одну идею для ролика", "надеть кроссовки и выйти на крыльцо".
 Never keep an old version she asked to replace. Use her language."""
 
 _HARD_RE = re.compile(r"тяж[её]л|hard day|minimum|минимум", re.I)
@@ -639,15 +639,49 @@ async def apply_edit(data: dict, model_names: list[str], edit: str) -> dict:
     if _clean(out.get("step"), 120):
         res["step"] = _clean(out.get("step"), 120)
     new_min = _clean(out.get("step_min"), 160)
-    if _HARD_RE.search(edit) and (not new_min or new_min == _clean(data.get("step_min"), 160)):
-        # she spoke about the hard day: her own words, whatever the model did
-        words = edit.split(":", 1)[1] if ":" in edit else re.sub(r"^\s*в\s+тяж\w*\s+\w+\s*", "", edit, flags=re.I)
-        new_min = _clean(words, 160)
+    own = _own_min_words(edit)
+    if _HARD_RE.search(edit) and own and (not new_min or new_min == _clean(data.get("step_min"), 160)):
+        new_min = own  # she gave her own words for the hard day: they win, whatever the model did
+    if _HARD_RE.search(edit) and not own and (not new_min or new_min == _clean(data.get("step_min"), 160)
+                                             or _COMPLAINT_RE.search(new_min)):
+        # 30.11.2026: she only said the minimum is too hard - a new one by the 2-minute rule
+        new_min = (await versions({**data, "step_min": ""}, model_names, edit)).get("step_min") or ""
+    new_min = one_min(new_min, str(res.get("step") or data.get("step") or ""))
     if new_min:
         res["step_min"] = new_min
-        if _HARD_RE.search(edit):
+        if own:
             res["min_own"] = True
     return res
+
+
+_COMPLAINT_RE = re.compile(r"сложн|тяжел|тяжёл|слишком|много|не то|не подходит|too hard|too much", re.I)
+
+
+def _own_min_words(edit: str) -> str:
+    """Her own wording of the hard day («в тяжёлый день: X»), not a complaint about the old one."""
+    words = edit.split(":", 1)[1] if ":" in edit else re.sub(r"^\s*в\s+тяж\w*\s+\w+\s*", "", edit, flags=re.I)
+    words = _clean(words, 160)
+    if not words or words == _clean(edit, 160) and not re.match(r"\s*в\s+тяж", edit, re.I):
+        return ""
+    return "" if _COMPLAINT_RE.search(words) else words
+
+
+def one_min(step_min: str, step: str) -> str:
+    """One action (the first of «A или B»), never the whole step itself."""
+    m = _clean(re.split(r"\s+(?:или|or)\s+", str(step_min or ""), maxsplit=1)[0], 160)
+    if not m or (step and m.lower() == _clean(step, 160).lower()):
+        return min_fallback(step)
+    return m
+
+
+def min_fallback(step: str) -> str:
+    """The model gave nothing: not the whole step, only its start."""
+    step = _clean(step, 100)
+    if not step:
+        return ""
+    if re.search(r"[а-яё]", step, re.I):
+        return f"просто начать и 2 минуты: {step[0].lower() + step[1:]}"
+    return f"just start, 2 minutes: {step[0].lower() + step[1:]}"
 
 
 async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
@@ -661,7 +695,7 @@ async def versions(data: dict, model_names: list[str], edit: str = "") -> dict:
     )
     out = await _ask_model(_VERSIONS_SYSTEM, prompt, model_names, "onb_fe_versions")
     step = _clean(out.get("step"), 120) or _clean(data.get("action"), 120)
-    step_min = _clean(out.get("step_min"), 120) or step
+    step_min = one_min(_clean(out.get("step_min"), 120), step)  # 30.11.2026: never the whole step
     prep = [_clean(p, 60) for p in (out.get("prep") or []) if _clean(p, 60)][:2]
     return {"step": step, "step_min": step_min, "prep": prep}
 

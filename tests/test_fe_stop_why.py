@@ -109,3 +109,21 @@ class GoalTalkGender(unittest.TestCase):
         self.assertIn("without gender", system)
         self.assertNotIn("[[GENDER]]", system)
         self.assertIn("is a man", ob.fe_dig_system({"name": "Дима"}, []))
+
+
+class HardDayMinimum(unittest.TestCase):
+    """Anya, 30.11.2026: «в сложный день отправляет делать супер сложные действия»."""
+
+    def test_one_action_never_the_whole_step(self):
+        self.assertEqual(fe.one_min("написать сценарий или смонтировать один ролик", "снимать ролики"),
+                         "написать сценарий")
+        self.assertTrue(fe.one_min("", "тренироваться дома").startswith("просто начать и 2 минуты"))
+        self.assertTrue(fe.one_min("Тренироваться дома", "тренироваться дома").startswith("просто начать"))
+
+    def test_her_words_vs_a_complaint(self):
+        self.assertEqual(fe._own_min_words("в тяжёлый день: записать одну идею"), "записать одну идею")
+        self.assertEqual(fe._own_min_words("минимум слишком сложный"), "")
+        self.assertEqual(fe._own_min_words("в тяжёлый день слишком сложно"), "")
+
+    def test_example_in_the_fix_question_is_small(self):
+        self.assertIn("записать одну идею", fe.t("ru", "sum_fix_ask"))
