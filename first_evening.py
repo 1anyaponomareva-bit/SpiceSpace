@@ -159,6 +159,20 @@ T = {
         "when_default": "утром",
         "gift": "Я собрала твой планер на эту неделю - там всё, о чём мы договорились. Открой его по кнопке ниже - как откроешь, через минуту я напишу, что дальше.",
         "program_intro": "Как обещала, твоя программа 💪 Она есть и в планере.",
+        # Anya, 30.11.2026 (2): the end in steps - the PDF gift, the program to accept, the planner in the app
+        "next_btn": "Идём дальше 👉",
+        "prog_ok": "Принимаю ✅",
+        "prog_edit": "✏️ Изменить",
+        "prog_edit_ask": "Напиши, что поменять в программе 🤍 Например: «без прыжков» или «добавь растяжку».",
+        "prog_edited": "Поправила 👇",
+        "planner_ready": (
+            "Твой план на эту неделю уже в приложении 📱 Там ты будешь каждый день отмечать шаги, "
+            "первый день уже отмечен 🤍\n\nОткрой планер по кнопке ниже - как откроешь, через минуту я напишу, что дальше."
+        ),
+        "planner_ready_prog": (
+            "Твой план на эту неделю и программа уже в приложении 📱 Там ты будешь каждый день отмечать шаги, "
+            "первый день уже отмечен 🤍\n\nОткрой планер по кнопке ниже - как откроешь, через минуту я напишу, что дальше."
+        ),
         # Anya, 30.11.2026: the planner and the PDF gift in one message; nudges until she opens the planner
         "gift_with_pdf": (
             "Готово, твой план собран 🎁\n\n"
@@ -189,20 +203,17 @@ T = {
         "times_other": "Время можно поставить любое в приложении: на главной кнопка «Изменить» 👇",
         "offer": (
             "{first}{mine}\n\n"
-            "Но ты и сама знаешь, как бывает: придумать план легко, сложно делать его каждый день. "
-            "На 3-4 день устала, навалились дела, захотелось «начать с понедельника», и снова кажется, "
-            "что дело в тебе. А дело не в тебе: одной держать себя в руках правда трудно.\n\n"
-            "Для этого я и здесь. Каждый день пишу первой и напоминаю про шаг, в тяжёлый день даю минимум. "
-            "Пропустишь - приду с минимумом, чтобы не было второго пропуска подряд. Раз в неделю разбираем, "
-            "сколько процентов плана получилось (85% - уже отлично). Без контроля и без ругани.\n\n"
-            "Давай пройдём все 12 недель вместе, до самой цели. 3 месяца - это ровно весь путь{cheaper}, "
-            "и если решишь сегодня, дарю ещё 2 недели: на итоги и план следующего цикла. "
+            "Придумать план легко, сложно делать его каждый день. Обычно всё ломается на 3-4 день: "
+            "дела, усталость, «начну с понедельника».\n\n"
+            "Для этого я и здесь: каждый день пишу первой, в тяжёлый день даю минимум, после пропуска "
+            "помогаю вернуться, а раз в неделю разбираем, как прошло.\n\n"
+            "3 месяца - это весь путь до цели{cheaper}. Если решишь сегодня, дарю ещё 2 недели. "
             "Отменить можно в любой момент."
         ),
         "offer_first_done": "План у тебя есть, и первый шаг уже сделан 🤍",
         "offer_mine": "\n\n🎯 {goal}\n🤍 Зачем: {why}",
         "offer_mine_goal": "\n\n🎯 {goal}",
-        "offer_cheaper": " и выходит дешевле, чем 3 раза по месяцу",
+        "offer_cheaper": ", и это дешевле, чем 3 раза по месяцу",
         "offer_first_tomorrow": "План у тебя есть, и завтра первый шаг 🤍",
         "gift_pdf": (
             "А теперь подарок 🎁\n\n"
@@ -340,6 +351,19 @@ T = {
         "when_default": "in the morning",
         "gift": "I've put together your planner for this week - everything we agreed on is there. Open it with the button below - once you do, I'll write what's next in a minute.",
         "program_intro": "As promised, here is your program 💪 It's in your planner too.",
+        "next_btn": "Let's go on 👉",
+        "prog_ok": "Looks good ✅",
+        "prog_edit": "✏️ Change",
+        "prog_edit_ask": "Tell me what to change in the program 🤍 For example: «no jumping» or «add stretching».",
+        "prog_edited": "Updated 👇",
+        "planner_ready": (
+            "This week's plan is already in the app 📱 That's where you'll mark your steps every day, "
+            "day one is already marked 🤍\n\nOpen the planner with the button below - once you do, I'll write what's next in a minute."
+        ),
+        "planner_ready_prog": (
+            "This week's plan and the program are already in the app 📱 That's where you'll mark your steps every day, "
+            "day one is already marked 🤍\n\nOpen the planner with the button below - once you do, I'll write what's next in a minute."
+        ),
         "gift_with_pdf": (
             "Done, your plan is ready 🎁\n\n"
             "📄 The file is my gift: a planner for all 12 weeks, already filled in. You can look at it later.\n\n"
@@ -503,7 +527,7 @@ Never invent facts. Use her language."""
 _VERSIONS_SYSTEM = """Make two versions of one regular step. Reply with JSON only:
 {"step": "...", "step_min": "...", "prep": ["...", "..."]}
 step: the action as she agreed, short (up to 7 words), infinitive in Russian, without the duration.
-step_min: what she does on a hard day with zero energy: the first 2 minutes of her main action, "open it and start" (the 2-minute rule), up to 10 words. One action, never two joined with «или» / "or". Never the whole action (not "one video", "one workout", "one call", not filming, a full workout or a meeting), nothing that needs preparation or other people, and not something her plan already has on other days. Stay in the topic of her action. Examples: "открыть заметку и записать одну идею для ролика", "посмотреть отснятое и выбрать один кусок", "надеть кроссовки и выйти на крыльцо", "сделать 5 приседаний", "записать одну трату", "прочитать одну страницу". Never invent a task she said is already done.
+step_min: what she does on a hard day with zero energy: the first 2 minutes of her main action, "open it and start" (the 2-minute rule), up to 10 words. One action, never two joined with «или» / "or". Never the whole action (not "one video", "one workout", "one call", not filming, a full workout or a meeting), nothing that needs preparation or other people, and not something her plan already has on other days. Stay in the topic of her action. For creative or content work the minimum is thinking and noting, never producing: no filming, recording, editing or posting (e.g. "придумать одну идею для ролика", "найти один хук на неделю", "набросать план сценария в заметке"). Examples: "открыть заметку и записать одну идею для ролика", "посмотреть отснятое и выбрать один кусок", "надеть кроссовки и выйти на крыльцо", "сделать 5 приседаний", "записать одну трату", "прочитать одну страницу". Never invent a task she said is already done.
 prep: 1-2 things she can get ready tonight so the step is in plain sight tomorrow (up to 5 words each, like "положить коврик у кровати").
 Keep her words. Never add bans, numbers she did not give, or advice. Use her language."""
 
@@ -614,6 +638,27 @@ async def program(data: dict, model_names: list[str], lang: str) -> str:
     out = await _ask_model(_PROGRAM_SYSTEM, prompt, model_names, "onb_fe_program", max_tokens=1200)
     text = str(out.get("program") or "").strip()
     return text[:1500]
+
+
+_PROGRAM_EDIT_SYSTEM = """You are Space. She asked to change the program you made for her. Apply her correction exactly and keep everything she did not mention. Reply with JSON only: {"program": "..."}
+Same format: a Telegram message in her language, plain text, no markdown, short lines, a few emoji as markers are fine, up to 1100 characters. No diets, calorie counting, weight or body numbers, no medical promises; for workouts keep the last line about checking with a doctor."""
+
+
+async def program_edit(current: str, edit: str, model_names: list[str], lang: str) -> str:
+    """«✏️ Изменить» under the program (30.11.2026): the program with her correction."""
+    prompt = (f"Language: {'Russian' if _ru(lang) else 'English'}\nThe program now:\n{current}\n\n"
+              f"Her correction: {edit}")
+    out = await _ask_model(_PROGRAM_EDIT_SYSTEM, prompt, model_names, "onb_fe_program_edit", max_tokens=1200)
+    return str(out.get("program") or "").strip()[:1500]
+
+
+def next_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton(t(lang, "next_btn"), callback_data="fe:next")]])
+
+
+def program_keyboard(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton(t(lang, "prog_edit"), callback_data="fe:prog:edit"),
+                                  InlineKeyboardButton(t(lang, "prog_ok"), callback_data="fe:prog:ok")]])
 
 
 _EDIT_SYSTEM = """She asked to change her weekly plan. Apply her correction exactly and keep everything she did not mention.

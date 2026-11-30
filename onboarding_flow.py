@@ -4879,22 +4879,11 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
             log.warning("onboarding notify failed cid=%s: %s", cid, e)
 
     webapp_base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
-    planner_kb = InlineKeyboardMarkup([[planner_button(webapp_base, cid, lang)]])
-    # Anya, 30.11.2026: the PDF gift and the «Мой планер» button in one message
-    pdf_fn = context.bot_data.get("fe_pdf")
-    sent = False
-    if callable(pdf_fn):
-        try:
-            sent = await pdf_fn(context.bot, cid, profile, lang, caption=str(fe.t(lang, "gift_with_pdf")),
-                                reply_markup=planner_kb)
-        except Exception as e:
-            log.warning("first evening pdf gift failed cid=%s: %s", cid, e)
-    if not sent:
-        await msg.reply_text(fe.gift_text(data, lang), reply_markup=planner_kb)
+    # Anya, 30.11.2026 (2): the end in steps (main.py: _fe_step2 / _fe_step3). Step 1: only the PDF gift
+    # with «Идём дальше»; it goes on by itself after 1.5 minutes. Then the program to accept, then the
+    # planner in the app, and a minute after she opens it, the offer.
     model_names = context.bot_data.get("claude_model_names") or []
-    # Anya, 30.11.2026: what comes next waits until she opens her planner. The wait is kept in the
-    # profile, so a restart of the bot does not lose it (main.py: _note_fe_opened -> _fe_after_open).
-    for key, value in (("fe_wait", datetime.now(timezone.utc).isoformat(timespec="seconds")),
+    for key, value in (("fe_end", datetime.now(timezone.utc).isoformat(timespec="seconds")),
                        ("fe_prog_need", "1" if data.get("program_need") else "")):
         if not value:
             continue
@@ -4904,7 +4893,7 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
             log.warning("first evening flag %s not saved cid=%s: %s", key, cid, e)
 
     async def _make_program() -> None:
-        """The program Space promised (29.11.2026), made now and kept in the planner; sent after she opened it."""
+        """The program Space promised (29.11.2026), made now and kept in the planner; shown in step 2."""
         try:
             prog = await fe.program(data, model_names, lang)
             if prog:
@@ -4912,12 +4901,20 @@ async def _complete_first_evening(context, msg, cid: int, st: dict, profile: dic
         except Exception as e:
             log.warning("first evening program not made cid=%s: %s", cid, e)
 
+    pdf_fn = context.bot_data.get("fe_pdf")
+    sent = False
+    if callable(pdf_fn):
+        try:
+            sent = await pdf_fn(context.bot, cid, profile, lang, caption=str(fe.t(lang, "gift_pdf")),
+                                reply_markup=fe.next_keyboard(lang))
+        except Exception as e:
+            log.warning("first evening pdf gift failed cid=%s: %s", cid, e)
     jobs = []
     if data.get("program_need"):
         jobs.append(_make_program())
-    wait_fn = context.bot_data.get("fe_wait")
-    if callable(wait_fn):  # nudges while she has not opened the planner
-        jobs.append(wait_fn(context.bot, cid, lang, planner_kb))
+    nxt = context.bot_data.get("fe_gift_timer" if sent else "fe_step2")
+    if callable(nxt):  # no PDF (English): the program or the planner come right away
+        jobs.append(nxt(context.bot, cid))
     for job in jobs:
         if FE_BACKGROUND:
             asyncio.create_task(job)  # her messages meanwhile are answered as usual

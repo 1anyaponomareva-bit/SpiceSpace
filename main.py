@@ -3975,8 +3975,20 @@ async def _fe_end_in_progress(msg, cid: int, profile: dict, lang: str) -> bool:
         return False
     fresh = db_store.get_profile(cid) or {}
     flags = fresh.get("cycle_flags") if isinstance(fresh.get("cycle_flags"), dict) else flags
-    if not flags.get("fe_wait") or flags.get("fe_offer"):
+    if not (flags.get("fe_end") or flags.get("fe_wait")) or flags.get("fe_offer"):
         return False
+    bot = msg.get_bot() if hasattr(msg, "get_bot") else (telegram_app.bot if telegram_app else None)
+    if flags.get("fe_end") and not flags.get("fe_next"):  # step 1: any words = «Идём дальше»
+        if bot is not None:
+            asyncio.create_task(_fe_step2(bot, cid))
+        return True
+    if flags.get("fe_prog") and not flags.get("fe_prog_ok"):  # step 2: words under the program = a change
+        text = str(getattr(msg, "text", "") or "").strip()
+        if text and bot is not None:
+            await _fe_program_edit(bot, cid, lang, text)
+        return True
+    if not flags.get("fe_wait"):
+        return True  # between the steps: the next message is on its way
     if not flags.get("fe_go") and cid not in _fe_go_ids:
         base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
         await _bot_reply(msg, str(fe.t(lang, "planner_nudge_reply")),
@@ -8008,6 +8020,19 @@ async def handle_fe_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if code == "fly":  # older messages still have the button
         await _fe_fly(context.bot, cid)
         return
+    if code == "next":  # «Идём дальше» under the PDF gift
+        await _fe_step2(context.bot, cid)
+        return
+    if code == "prog:ok":
+        _p, fl = _fe_fresh(cid)
+        if not fl.get("fe_prog_ok"):
+            _fe_mark(cid, "fe_prog_ok")
+            await _fe_step3(context.bot, cid, lang)
+        return
+    if code == "prog:edit":
+        _fe_mark(cid, "fe_prog_edit", "1")
+        await context.bot.send_message(chat_id=cid, text=fe.t(lang, "prog_edit_ask"))
+        return
     if code == "think":
         flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
         when = str(flags.get("fe_when") or fe.t(lang, "when_default"))
@@ -8150,28 +8175,9 @@ def _note_fe_opened(tid: str, profile: dict) -> None:
 
 
 async def _fe_after_open(bot, cid: int, delay: float | None = None) -> None:
-    """A minute after she opened the planner: the program (made at the end of the evening), then the offer."""
+    """A minute after she opened the planner: the offer (30.11.2026: the program is accepted before, step 2)."""
     try:
         await asyncio.sleep(FE_NEXT_DELAY_S if delay is None else delay)
-        waited = 0
-        while True:
-            prof = db_store.get_profile(cid) or {}
-            flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
-            try:
-                fields = json.loads(str(flags.get("planner") or "{}"))
-            except ValueError:
-                fields = {}
-            prog = str((fields if isinstance(fields, dict) else {}).get("program") or "").strip()
-            if prog or not flags.get("fe_prog_need") or waited >= FE_PROGRAM_WAIT_S:
-                break
-            await asyncio.sleep(10)
-            waited += 10
-        lang = ui_lang(prof)
-        if prog and not flags.get("fe_prog"):
-            await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}")
-            with suppress(Exception):
-                db_store.mark_cycle_flag(cid, "fe_prog", datetime.now(timezone.utc).isoformat(timespec="seconds"))
-            await asyncio.sleep(FE_PROGRAM_PAUSE_S)
         await _fe_fly(bot, cid)
     except Exception as e:
         log.warning("first evening after planner failed cid=%s: %s", cid, e)
@@ -8198,6 +8204,109 @@ async def _fe_wait_open(bot, cid: int, lang: str, keyboard) -> None:
         waited += FE_OPEN_POLL_S
     if _fe_mark_go(cid):
         await _fe_after_open(bot, cid, delay=0)
+
+
+# Anya, 30.11.2026 (2): the end of the evening in steps.
+# 1) the PDF gift with «Идём дальше» (goes on by itself after 1.5 min), 2) the program with
+# «✏️ Изменить / Принимаю ✅» (only when there is one), 3) the planner in the app; a minute after she
+# opens it, the offer. Flags: fe_end (started), fe_next (step 2 began), fe_prog (program shown),
+# fe_prog_ok, fe_prog_edit (waiting for her words), fe_wait (step 3), fe_go (opened), fe_offer.
+FE_GIFT_AUTO_S = 90
+_fe_step2_ids: set[int] = set()
+
+
+def _fe_fresh(cid: int) -> tuple[dict, dict]:
+    prof = db_store.get_profile(cid) or {}
+    flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+    return prof, flags
+
+
+def _fe_mark(cid: int, key: str, value: str = "") -> None:
+    with suppress(Exception):
+        updated = db_store.mark_cycle_flag(cid, key, value or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if isinstance(updated, dict):
+            user_profiles[str(cid)] = updated
+
+
+def _fe_program_of(flags: dict) -> str:
+    try:
+        fields = json.loads(str(flags.get("planner") or "{}"))
+    except ValueError:
+        fields = {}
+    return str((fields if isinstance(fields, dict) else {}).get("program") or "").strip()
+
+
+def _fe_save_program(cid: int, flags: dict, prog: str) -> None:
+    try:
+        fields = json.loads(str(flags.get("planner") or "{}"))
+    except ValueError:
+        fields = {}
+    fields = fields if isinstance(fields, dict) else {}
+    fields["program"] = prog
+    _fe_mark(cid, "planner", json.dumps(fields, ensure_ascii=False))
+
+
+async def _fe_gift_timer(bot, cid: int) -> None:
+    """«Идём дальше» not tapped: step 2 comes by itself after 1.5 minutes."""
+    await asyncio.sleep(FE_GIFT_AUTO_S)
+    await _fe_step2(bot, cid)
+
+
+async def _fe_step2(bot, cid: int) -> None:
+    """The program to accept (made at the end of the talk); no program - straight to the planner."""
+    if cid in _fe_step2_ids:
+        return
+    _fe_step2_ids.add(cid)
+    try:
+        prof, flags = _fe_fresh(cid)
+        if flags.get("fe_next") or flags.get("fe_offer"):
+            return
+        _fe_mark(cid, "fe_next")
+        lang = ui_lang(prof)
+        prog = _fe_program_of(flags)
+        waited = 0
+        while not prog and flags.get("fe_prog_need") and waited < FE_PROGRAM_WAIT_S:
+            with suppress(Exception):
+                await bot.send_chat_action(chat_id=cid, action="typing")
+            await asyncio.sleep(5)
+            waited += 5
+            prof, flags = _fe_fresh(cid)
+            prog = _fe_program_of(flags)
+        if prog:
+            await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'program_intro')}\n\n{prog}",
+                                   reply_markup=fe.program_keyboard(lang))
+            _fe_mark(cid, "fe_prog")
+            return
+        await _fe_step3(bot, cid, lang, with_program=False)
+    except Exception as e:
+        log.warning("first evening step 2 failed cid=%s: %s", cid, e)
+
+
+async def _fe_step3(bot, cid: int, lang: str, with_program: bool = True) -> None:
+    """The planner in the app; a minute after she opens it, the offer (fe_wait above)."""
+    _prof, flags = _fe_fresh(cid)
+    if flags.get("fe_wait"):
+        return
+    _fe_mark(cid, "fe_wait")
+    base = os.getenv("WEBAPP_URL", "https://spicespace-production.up.railway.app/webapp")
+    kb = InlineKeyboardMarkup([[ob.planner_button(base, cid, lang)]])
+    key = "planner_ready_prog" if with_program else "planner_ready"
+    await bot.send_message(chat_id=cid, text=fe.t(lang, key), reply_markup=kb)
+    asyncio.create_task(_fe_wait_open(bot, cid, lang, kb))
+
+
+async def _fe_program_edit(bot, cid: int, lang: str, edit: str) -> None:
+    """Her words after «✏️ Изменить» (or any words under the program): the program again, corrected."""
+    _prof, flags = _fe_fresh(cid)
+    current = _fe_program_of(flags)
+    models = (telegram_app.bot_data.get("claude_model_names") if telegram_app else None) or []
+    with suppress(Exception):
+        await bot.send_chat_action(chat_id=cid, action="typing")
+    new = await fe.program_edit(current, edit, models, lang) if current else ""
+    if new:
+        _fe_save_program(cid, flags, new)
+    await bot.send_message(chat_id=cid, text=f"{fe.t(lang, 'prog_edited')}\n\n{new or current}",
+                           reply_markup=fe.program_keyboard(lang))
 
 
 FE_STOP_Q_DELAY_S = 2  # «Подумаю»: the kind answer, then the question «what's stopping you»
@@ -10942,7 +11051,8 @@ async def _bootstrap_bot() -> None:
     telegram_app.bot_data["notify_onboarding_done"] = notify_onboarding_done
     telegram_app.bot_data["fe_fly"] = _fe_fly  # the gift and the offer after the first evening
     telegram_app.bot_data["fe_pdf"] = _fe_send_pdf_gift  # the PDF gift with the planner button
-    telegram_app.bot_data["fe_wait"] = _fe_wait_open  # nudges until she opens the planner
+    telegram_app.bot_data["fe_gift_timer"] = _fe_gift_timer  # «Идём дальше» by itself after 1.5 min
+    telegram_app.bot_data["fe_step2"] = _fe_step2  # no PDF (English): the program / the planner at once
     telegram_app.bot_data["post_weekly_goal_morning"] = _post_weekly_goal_morning
     telegram_app.bot_data["post_today_task_after_weekly"] = _post_today_task_after_weekly
     telegram_app.bot_data["after_weekly_goal_saved"] = _after_weekly_goal_saved

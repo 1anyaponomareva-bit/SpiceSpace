@@ -13,8 +13,9 @@ import onboarding_flow as ob
 def _run(pdf_ok: bool = True, program_need: bool = False):
     bot = mock.AsyncMock()
     pdf = mock.AsyncMock(return_value=pdf_ok)
-    wait = mock.AsyncMock()
-    ctx = SimpleNamespace(bot=bot, bot_data={"fe_pdf": pdf, "fe_wait": wait})
+    wait = mock.AsyncMock()  # the next step: the 1.5-minute timer (PDF sent) or step 2 at once (no PDF)
+    step2 = mock.AsyncMock()
+    ctx = SimpleNamespace(bot=bot, bot_data={"fe_pdf": pdf, "fe_gift_timer": wait, "fe_step2": step2})
     msg = mock.AsyncMock()
     st = {"fe_data": {"goal": "Тренироваться дома", "step": "Тренировка 15 минут",
                       "program_need": "дома, ноги" if program_need else ""}}
@@ -29,20 +30,25 @@ def _run(pdf_ok: bool = True, program_need: bool = False):
          mock.patch.object(ob, "FE_BACKGROUND", False):
         asyncio.run(ob._complete_first_evening(ctx, msg, 7, st, {"main_goal": "x"}, {}, "ru",
                                                ZoneInfo("Europe/Moscow"), False))
+    _run.step2 = step2
     return bot, pdf, wait, msg, marks, flags
 
 
 class GiftAndWait(unittest.TestCase):
-    def test_one_message_with_the_pdf_and_the_button(self):
+    """Anya, 30.11.2026 (2): step 1 is only the PDF gift with «Идём дальше»."""
+
+    def test_pdf_gift_with_go_on_button(self):
         bot, pdf, wait, msg, marks, flags = _run()
         pdf.assert_awaited_once()
-        self.assertIn("reply_markup", pdf.await_args.kwargs)
-        self.assertIn("что дальше", pdf.await_args.kwargs["caption"])
-        msg.reply_text.assert_not_awaited()  # no separate planner message
-        wait.assert_awaited_once()  # nudges until she opens it
+        self.assertEqual(pdf.await_args.kwargs["caption"], ob.fe.t("ru", "gift_pdf"))
+        kb = pdf.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(kb[0][0].callback_data, "fe:next")
+        msg.reply_text.assert_not_awaited()
+        wait.assert_awaited_once()  # «Идём дальше» by itself after 1.5 min
+        _run.step2.assert_not_awaited()
         bot.send_message.assert_not_awaited()  # nothing else right away
         self.assertEqual(marks[0]["task_completed"], "true")
-        self.assertIn("fe_wait", flags)  # the wait survives a restart
+        self.assertIn("fe_end", flags)
 
     def test_program_is_made_and_kept_not_sent(self):
         bot, pdf, wait, msg, marks, flags = _run(program_need=True)
@@ -50,9 +56,11 @@ class GiftAndWait(unittest.TestCase):
         self.assertEqual(flags["fe_prog_need"], "1")
         bot.send_message.assert_not_awaited()
 
-    def test_no_pdf_falls_back_to_the_planner_message(self):
+    def test_no_pdf_goes_to_step_two_at_once(self):
         bot, pdf, wait, msg, marks, flags = _run(pdf_ok=False)
-        msg.reply_text.assert_awaited_once()
+        _run.step2.assert_awaited_once()
+        wait.assert_not_awaited()
+        msg.reply_text.assert_not_awaited()
 
 
 class AfterOpen(unittest.TestCase):
@@ -81,22 +89,86 @@ class AfterOpen(unittest.TestCase):
             m._note_fe_opened("8", {"cycle_flags": {"fe_wait": "x", "fe_go": "y"}})
         run.assert_not_called()
 
-    def test_after_open_sends_the_program_then_the_offer(self):
+    def test_after_open_sends_the_offer(self):
         m = self.main
-        prof = {"language_code": "ru",
-                "cycle_flags": {"planner": json.dumps({"program": "1. Мостик"}), "fe_prog_need": "1"}}
         bot = mock.AsyncMock()
 
         async def no_sleep(_s):
             return None
 
-        with mock.patch.object(m.db_store, "get_profile", return_value=prof), \
-             mock.patch.object(m.db_store, "mark_cycle_flag"), \
-             mock.patch.object(m, "_fe_fly", new=mock.AsyncMock()) as fly, \
+        with mock.patch.object(m, "_fe_fly", new=mock.AsyncMock()) as fly, \
              mock.patch.object(m.asyncio, "sleep", no_sleep):
             asyncio.run(m._fe_after_open(bot, 7))
-        self.assertIn("Мостик", bot.send_message.await_args.kwargs["text"])
+        bot.send_message.assert_not_awaited()  # the program is accepted before, in step 2
         fly.assert_awaited_once()
+
+
+class Steps(unittest.TestCase):
+    """Anya, 30.11.2026 (2): PDF -> program to accept -> the planner in the app -> the offer."""
+
+    def setUp(self):
+        import main
+        self.m = main
+        main._fe_step2_ids.clear()
+        self.flags = {}
+
+    def _prof(self):
+        return {"language_code": "ru", "cycle_flags": dict(self.flags)}
+
+    def _mark(self, cid, key, value=None):
+        self.flags[key] = value
+        return self._prof()
+
+    def _go(self, coro_fn):
+        m = self.m
+        bot = mock.AsyncMock()
+
+        async def no_sleep(_s):
+            return None
+
+        with mock.patch.object(m.db_store, "get_profile", side_effect=lambda cid: self._prof()), \
+             mock.patch.object(m.db_store, "mark_cycle_flag", side_effect=self._mark), \
+             mock.patch.object(m, "_fe_wait_open", new=mock.AsyncMock()), \
+             mock.patch.object(m.asyncio, "sleep", no_sleep), \
+             mock.patch.object(m.asyncio, "create_task", side_effect=lambda c: c.close()):
+            asyncio.run(coro_fn(bot))
+        return bot
+
+    def test_step2_shows_the_program_with_two_buttons(self):
+        self.flags = {"planner": json.dumps({"program": "1. Мостик"}), "fe_prog_need": "1"}
+        bot = self._go(lambda b: self.m._fe_step2(b, 7))
+        kw = bot.send_message.await_args.kwargs
+        self.assertIn("Мостик", kw["text"])
+        datas = [x.callback_data for x in kw["reply_markup"].inline_keyboard[0]]
+        self.assertEqual(datas, ["fe:prog:edit", "fe:prog:ok"])
+        self.assertIn("fe_prog", self.flags)
+        self.assertNotIn("fe_wait", self.flags)  # the planner only after «Принимаю»
+
+    def test_step2_without_program_goes_to_the_planner(self):
+        bot = self._go(lambda b: self.m._fe_step2(b, 7))
+        self.assertEqual(bot.send_message.await_args.kwargs["text"], self.m.fe.t("ru", "planner_ready"))
+        self.assertIn("fe_wait", self.flags)
+
+    def test_step2_runs_once(self):
+        self.flags = {"fe_next": "x"}
+        bot = self._go(lambda b: self.m._fe_step2(b, 7))
+        bot.send_message.assert_not_awaited()
+
+    def test_words_under_the_program_change_it(self):
+        self.flags = {"fe_end": "x", "fe_next": "x", "fe_prog": "x", "fe_ev": "x",
+                      "planner": json.dumps({"program": "1. Прыжки"}), self.m.fe.FLAG: "2026-11-30"}
+        msg = SimpleNamespace(text="без прыжков", get_bot=lambda: None)
+        with mock.patch.object(self.m.fe, "program_edit", new=mock.AsyncMock(return_value="1. Мостик")), \
+             mock.patch.object(self.m, "telegram_app", SimpleNamespace(bot=None, bot_data={})):
+            m = self.m
+            bot = mock.AsyncMock()
+            msg = SimpleNamespace(text="без прыжков", get_bot=lambda: bot)
+            with mock.patch.object(m.db_store, "get_profile", side_effect=lambda cid: self._prof()), \
+                 mock.patch.object(m.db_store, "mark_cycle_flag", side_effect=self._mark):
+                out = asyncio.run(m._fe_end_in_progress(msg, 7, self._prof(), "ru"))
+        self.assertTrue(out)
+        self.assertIn("Мостик", bot.send_message.await_args.kwargs["text"])
+        self.assertIn("Мостик", self.flags["planner"])
 
 
 class NoOldPaywallBeforeOffer(unittest.TestCase):
