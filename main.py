@@ -12104,7 +12104,7 @@ async def threads_queue_get(request: Request) -> dict:
                 acc = x["account"]
                 if acc not in tokens:
                     tokens[acc] = _threads_token(acc)
-                for k in ("post_id", "reply_id", "reply2_id"):
+                for k in ("post_id", "reply_id", "reply2_id", "reply3_id"):
                     if x.get(k) and tokens[acc]:
                         x[k.replace("_id", "_link")] = threads_publisher.permalink(tokens[acc], x[k])
         await asyncio.to_thread(_links)
@@ -12115,7 +12115,7 @@ async def threads_queue_get(request: Request) -> dict:
 async def threads_queue_put(request: Request) -> dict:
     """Owner-only: the day's picked threads → scheduled into 3 pools.
     Body: {"date": "YYYY-MM-DD", "account": "ru"|"en" (default "ru"),
-           "items": [{tid, pool?, text, reply?, reply2?}], "cancel": false}
+           "items": [{tid, pool?, text, reply?, reply2?, reply3?}], "cancel": false}
     The date is the account's own calendar day (Moscow for ru, US Eastern for en)."""
     if not _stats_key_ok(request):
         raise HTTPException(status_code=403, detail="forbidden")

@@ -153,6 +153,7 @@ def schedule(day: date, items: list[dict], now: datetime | None = None,
                 "text": text[:MAX_TEXT],
                 "reply": str(it.get("reply") or "").strip()[:MAX_TEXT],
                 "reply2": str(it.get("reply2") or "").strip()[:MAX_TEXT],
+                "reply3": str(it.get("reply3") or "").strip()[:MAX_TEXT],  # 30.11.2026: a 3rd reply
                 "status": "queued",
                 "attempts": 0,
             })
@@ -222,6 +223,7 @@ def put_day(kv_get, kv_set, day: date, picked: list[dict], now: datetime | None 
             str(p.get("tid") or p.get("id") or ""): {
                 "reply": str(p.get("reply") or "").strip()[:MAX_TEXT],
                 "reply2": str(p.get("reply2") or "").strip()[:MAX_TEXT],
+                "reply3": str(p.get("reply3") or "").strip()[:MAX_TEXT],
             }
             for p in picked
         }
@@ -231,7 +233,7 @@ def put_day(kv_get, kv_set, day: date, picked: list[dict], now: datetime | None 
                 continue
             new = by_tid.get(x.get("tid"))
             if new and new.get("reply"):
-                x["reply"], x["reply2"] = new["reply"], new.get("reply2", "")
+                x["reply"], x["reply2"], x["reply3"] = new["reply"], new.get("reply2", ""), new.get("reply3", "")
                 x["chain_not_before"] = _iso(slot)
                 slot += CHAIN_BACKFILL_GAP
         fresh = [x for x in planned if x["tid"] not in done]
@@ -379,7 +381,11 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
                 r1 = _publish_text(token, it["reply"], reply_to=it["post_id"], post=post, get=get, sleep=sleep)
                 it["reply_id"] = r1
                 if it.get("reply2"):
-                    it["reply2_id"] = _publish_text(token, it["reply2"], reply_to=r1, post=post, get=get, sleep=sleep)
+                    r2 = _publish_text(token, it["reply2"], reply_to=r1, post=post, get=get, sleep=sleep)
+                    it["reply2_id"] = r2
+                    if it.get("reply3"):  # 30.11.2026: the 3rd answer, under reply2
+                        it["reply3_id"] = _publish_text(token, it["reply3"], reply_to=r2, post=post, get=get,
+                                                        sleep=sleep)
                 it["chain"] = "posted"
                 it["chain_at"] = _iso(now)
                 log.info("threads chain posted tid=%s replies=%s", it.get("tid"), replies)
@@ -399,7 +405,7 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
 def summary(items: list[dict]) -> list[dict]:
     """What the owner may see: no tokens, short texts."""
     keys = ("day", "tid", "pool", "at", "status", "posted_at", "post_id", "chain", "chain_at",
-            "reply_id", "reply2_id", "chain_not_before", "error", "chain_error")
+            "reply_id", "reply2_id", "reply3_id", "chain_not_before", "error", "chain_error")
     return [{k: x.get(k) for k in keys if x.get(k) is not None}
             | {"account": account_of(x), "text": str(x.get("text") or "")[:80]}
             for x in items]

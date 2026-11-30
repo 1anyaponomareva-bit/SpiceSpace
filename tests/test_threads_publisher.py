@@ -215,3 +215,32 @@ class RunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThirdReply(unittest.TestCase):
+    """Anya, 30.11.2026: from 1.12 a 3rd reply under some threads, as an answer to reply2."""
+
+    def _run(self, **replies):
+        s = Store()
+        tp.put_day(s.get_, s.set_, DAY, items(1, **replies), now=EARLY)
+        fake = FakeThreads(replies=16)
+        t0 = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)
+        tp.run_once(s.get_, s.set_, "TOK", now=t0, post=fake.post, get=fake.get)
+        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=45), post=fake.post, get=fake.get)
+        return s, fake
+
+    def test_reply3_goes_under_reply2(self):
+        s, fake = self._run(reply="r1", reply2="r2", reply3="ссылка")
+        self.assertEqual(len(fake.posts), 4)
+        it = tp.load(s.get_)[0]
+        self.assertEqual(fake.posts[3]["reply_to_id"], it["reply2_id"])
+        self.assertEqual(fake.posts[3]["text"], "ссылка")
+        self.assertIn("reply3_id", tp.summary([it])[0])
+
+    def test_empty_reply3_as_before(self):
+        s, fake = self._run(reply="r1", reply2="r2", reply3="")
+        self.assertEqual(len(fake.posts), 3)
+
+    def test_no_reply2_no_reply3(self):
+        s, fake = self._run(reply="r1", reply3="ссылка")
+        self.assertEqual(len(fake.posts), 2)
