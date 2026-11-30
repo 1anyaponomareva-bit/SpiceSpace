@@ -71,7 +71,8 @@ class LavaPayTests(unittest.TestCase):
         with mock.patch.dict("os.environ", {"LAVA_API_KEY": "k", "LAVA_OFFER_3M": "x"}, clear=True):
             self.assertEqual(lava_pay.available_plans(), ["3m"])
 
-    def test_pick_offers_by_period(self) -> None:
+    @mock.patch.object(lava_pay, "price_locked_now", return_value=True)  # November prices
+    def test_pick_offers_by_period(self, _locked) -> None:
         items = [
             {"type": "PRODUCT", "data": {"title": "Спейс 1 мес", "offers": [{
                 "id": "aaa", "prices": [

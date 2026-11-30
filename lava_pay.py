@@ -55,9 +55,10 @@ METHODS: dict[str, dict] = {
 
 # Anya, 22.11.2026: who subscribes before 1 December keeps 590 ₽ a month (lava renews at
 # the contract price: "для существующих подписчиков стоимость останется прежней");
-# new subscribers from 1 December pay 990 ₽ a month, 2490 ₽ for 3 months.
+# new subscribers from 1 December pay 990 ₽ a month, 2500 ₽ for 3 months (set in lava 1.12.2026;
+# $13 / $31, €11 / €28 there too).
 PRICE_RISE_DAY = date(2026, 12, 1)
-RUB_FROM_RISE = {"1m": 990, "3m": 2490}
+RUB_FROM_RISE = {"1m": 990, "3m": 2500}
 
 
 def price_locked_now(today: date | None = None) -> bool:

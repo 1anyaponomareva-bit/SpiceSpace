@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import unittest
+from unittest import mock
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -115,7 +116,8 @@ class TrialTextsTests(unittest.TestCase):
         asyncio.run(ns["_maybe_send_payments_announcement"](bot, 1, {"trial_start_date": "2026-09-01"}, {}))
         self.assertEqual(bot.sent, [])
 
-    def test_day3_and_day4_evenings(self) -> None:
+    @mock.patch.object(lava_pay, "price_locked_now", return_value=True)  # November prices
+    def test_day3_and_day4_evenings(self, _locked) -> None:
         prof = {"name": "Аня", "trial_start_date": "2026-11-13", "main_goal": "Запустить курс"}
         for today, expect in (
             (date(2026, 11, 14), None),
