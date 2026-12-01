@@ -31,7 +31,7 @@ class EnSchedule(unittest.TestCase):
     def test_ru_unchanged(self):
         q = tp.schedule(DAY, items(1), now=EARLY)
         self.assertEqual(q[0]["account"], "ru")
-        self.assertEqual(datetime.fromisoformat(q[0]["at"]).astimezone(tp.MSK).hour, 9)
+        self.assertEqual(datetime.fromisoformat(q[0]["at"]).astimezone(tp.MSK).hour, 7)  # from 2.12.2026 the morning window opens at 7:00
 
     def test_norm_account(self):
         self.assertEqual(tp.norm_account("EN"), "en")

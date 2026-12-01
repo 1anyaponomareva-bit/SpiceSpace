@@ -12157,7 +12157,8 @@ async def threads_queue_get(request: Request) -> dict:
 
 @app.post("/api/threads/queue")
 async def threads_queue_put(request: Request) -> dict:
-    """Owner-only: the day's picked threads → scheduled into 3 pools.
+    """Owner-only: the day's picked threads → scheduled into pools (ru from 2.12.2026: morning 7-9,
+    day 12-14, evening 19-21:30, night 23-01 Moscow, 10 each).
     Body: {"date": "YYYY-MM-DD", "account": "ru"|"en" (default "ru"),
            "items": [{tid, pool?, text, reply?, reply2?, reply3?}], "cancel": false}
     The date is the account's own calendar day (Moscow for ru, US Eastern for en)."""

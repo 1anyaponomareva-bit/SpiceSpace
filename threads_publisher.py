@@ -58,6 +58,21 @@ def norm_account(value: Any) -> str:
 def account_of(item: dict) -> str:
     return norm_account(item.get("account"))
 POOL_SIZE = 5
+# Anya, 1.12.2026: «сдвигать окно раньше... 7 утра когда люди в пробках» + «10 тредов с 23-01 по мск».
+# From WINDOWS_FROM the ru account posts in fixed windows (Moscow, minutes from midnight of the set's
+# day; night runs past midnight and still belongs to that day), WINDOW_POOL_SIZE threads each, spread
+# evenly with a little jitter so the last one lands by the window's end.
+WINDOWS_FROM = date(2026, 12, 2)
+RU_WINDOWS: dict[str, tuple[int, int]] = {
+    "morning": (7 * 60, 9 * 60),
+    "day": (12 * 60, 14 * 60),
+    "evening": (19 * 60, 21 * 60 + 30),
+    "night": (23 * 60, 25 * 60),
+}
+RU_WINDOW_ORDER = ("morning", "day", "evening", "night")
+WINDOW_POOL_SIZE = 10
+WINDOW_JITTER = 0.15  # each gap is 85-100 % of the even step
+LATE_STEP_MIN, LATE_STEP_MAX = 10, 12  # window already over when the picks came: no burst
 SPACING_MIN, SPACING_MAX = 15, 25  # minutes between threads in a pool
 TIGHT_MIN, TIGHT_MAX = 10, 12  # evening pool that would run past 23:59 Moscow
 MIN_TIGHT = 5  # never closer than this, even when the evening is overfull
@@ -124,6 +139,8 @@ def schedule(day: date, items: list[dict], now: datetime | None = None,
     account = norm_account(account)
     zone, pools = ACCOUNTS[account]["tz"], ACCOUNTS[account]["pools"]
     rng = rng or random.Random()
+    if account == "ru" and day >= WINDOWS_FROM:
+        return _schedule_windows(day, items, now, rng, account)
     by_pool: dict[str, list[dict]] = {p: [] for p in POOL_ORDER}
     loose: list[dict] = []
     for it in items:
@@ -158,6 +175,64 @@ def schedule(day: date, items: list[dict], now: datetime | None = None,
                 "attempts": 0,
             })
     return out
+
+
+def _schedule_windows(day: date, items: list[dict], now: datetime, rng: random.Random,
+                      account: str) -> list[dict]:
+    """ru from 2.12.2026: four Moscow windows, see RU_WINDOWS."""
+    zone = ACCOUNTS[account]["tz"]
+    by_pool: dict[str, list[dict]] = {p: [] for p in RU_WINDOW_ORDER}
+    loose: list[dict] = []
+    for it in items:
+        pool = str(it.get("pool") or "").strip().lower()
+        (by_pool[pool] if pool in by_pool else loose).append(it)
+    for it in loose:
+        target = next((p for p in RU_WINDOW_ORDER if len(by_pool[p]) < WINDOW_POOL_SIZE), RU_WINDOW_ORDER[-1])
+        by_pool[target].append(it)
+    midnight = datetime(day.year, day.month, day.day, tzinfo=zone)
+    out: list[dict] = []
+    for pool in RU_WINDOW_ORDER:
+        lo, hi = RU_WINDOWS[pool]
+        start, end = midnight + timedelta(minutes=lo), midnight + timedelta(minutes=hi)
+        if start < now:
+            start = now + timedelta(minutes=2)  # picks came in late: start this pool right away
+        todo = [it for it in by_pool[pool] if str(it.get("text") or "").strip()]
+        for it, at in zip(todo, _window_times(start, end, len(todo), rng)):
+            text = str(it.get("text") or "").strip()
+            out.append({
+                "account": account,
+                "day": day.isoformat(),
+                "tid": str(it.get("tid") or it.get("id") or ""),
+                "pool": pool,
+                "at": _iso(at),
+                "text": text[:MAX_TEXT],
+                "reply": str(it.get("reply") or "").strip()[:MAX_TEXT],
+                "reply2": str(it.get("reply2") or "").strip()[:MAX_TEXT],
+                "reply3": str(it.get("reply3") or "").strip()[:MAX_TEXT],
+                "status": "queued",
+                "attempts": 0,
+            })
+    return out
+
+
+def _window_times(start: datetime, end: datetime, n: int, rng: random.Random) -> list[datetime]:
+    """n times from start, the last one by end: an even step (about 13 minutes for 10 threads in
+    2 hours) shortened by up to WINDOW_JITTER at random. If the window is already over (late
+    picks), 10-12 minutes apart; never closer than MIN_TIGHT."""
+    if n <= 0:
+        return []
+    if end - start < timedelta(minutes=MIN_TIGHT * max(1, n - 1)):
+        out, at = [], start
+        for _ in range(n):
+            out.append(at)
+            at += timedelta(minutes=rng.randint(LATE_STEP_MIN, LATE_STEP_MAX))
+        return out
+    step = (end - start) / max(1, n - 1)
+    out, at = [], start
+    for _ in range(n):
+        out.append(at)
+        at += step * (1 - WINDOW_JITTER * rng.random())
+    return [x.replace(microsecond=0) for x in out]
 
 
 def _pool_times(start: datetime, n: int, deadline: datetime | None,
