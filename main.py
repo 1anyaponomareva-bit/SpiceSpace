@@ -6845,6 +6845,40 @@ async def _survey_take_text(update: Update, cid: int, profile: dict, text: str) 
     return True
 
 
+WINBACK_FLOW_DAYS = 60
+
+
+def _flow_only_profiles(profiles: dict, now: datetime) -> list[tuple[str, dict]]:
+    """Anya, 2.12.2026: she stopped mid-onboarding on 30.11 right after «reset full» and got
+    nothing for days - the reset removed her profile and win-back read only profiles. A stalled
+    onboarding with no profile gets the same messages, built from what the flow knows."""
+    since = (now.astimezone(timezone.utc) - timedelta(days=WINBACK_FLOW_DAYS)).replace(tzinfo=None)
+    try:
+        blobs = db_store.load_flow_blobs_since(since.isoformat(timespec="seconds")) or {}
+    except Exception as e:
+        log.warning("winback: flows not loaded: %s", type(e).__name__)
+        return []
+    out: list[tuple[str, dict]] = []
+    for uid, blob in blobs.items():
+        if str(uid) in profiles:
+            continue
+        st = blob.get("onboarding") if isinstance(blob, dict) else None
+        if not isinstance(st, dict) or st.get("step") in (ob.OB_DONE, None) or st.get("age_blocked"):
+            continue
+        last = str(st.get("last_activity_at") or "")[:10]
+        if not last:
+            continue
+        out.append((str(uid), {
+            "name": str(st.get("name") or ""),
+            "language_code": str(st.get("language_code") or st.get("lang") or "en"),
+            "timezone": str(st.get("timezone") or ""),
+            "last_user_message_date": last,
+            "created_at": last,
+            "no_profile": True,
+        }))
+    return out
+
+
 def _winback_plan(now: datetime, *, check_hour: bool = True) -> list[dict]:
     """Who gets a win-back message now (see winback.py). Reads profiles, flows and app_kv."""
     import winback
@@ -6852,7 +6886,8 @@ def _winback_plan(now: datetime, *, check_hour: bool = True) -> list[dict]:
     state = db_store.kv_get(winback.KV_KEY) or {}
     asked = db_store.kv_get("survey") or {}
     out: list[dict] = []
-    for uid, prof in (db_store.load_all_profiles() or {}).items():
+    profiles = db_store.load_all_profiles() or {}
+    for uid, prof in list(profiles.items()) + _flow_only_profiles(profiles, now):
         if not isinstance(prof, dict):
             continue
         try:
@@ -6930,7 +6965,8 @@ async def _winback_send(bot, item: dict, model_names: list[str]) -> bool:
         await bot.send_message(chat_id=cid, text=sanitize_bot_reply(text), reply_markup=markup)
     except Exception as e:
         log.warning("winback %s failed cid=%s: %s", kind, cid, e)
-        return False
+        # no profile to mark as blocked: count it as done so it isn't retried every 20 minutes
+        return bool(prof.get("no_profile") and is_telegram_block_error(e))
     histories.setdefault(cid, []).append({"role": "model", "parts": [text]})
     with suppress(Exception):
         db_store.save_history_turn(cid, "model", text)

@@ -101,7 +101,8 @@ class Plan(unittest.TestCase):
         }
         now = datetime(2026, 11, 21, 17, 0, tzinfo=timezone.utc)  # 20:00 Moscow
         with mock.patch.object(main.db_store, "kv_get", return_value={}), \
-             mock.patch.object(main.db_store, "load_all_profiles", return_value=profiles):
+             mock.patch.object(main.db_store, "load_all_profiles", return_value=profiles), \
+             mock.patch.object(main.db_store, "load_flow_blobs_since", return_value={}):
             plan = main._winback_plan(now)
             self.assertEqual([(p["cid"], p["kind"], p["n"]) for p in plan], [(1, "onb", 1)])  # 3 days quiet: the day-3 message
             night = main._winback_plan(datetime(2026, 11, 21, 21, 0, tzinfo=timezone.utc))
