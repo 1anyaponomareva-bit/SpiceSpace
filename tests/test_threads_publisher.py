@@ -173,6 +173,24 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(fake.posts), 1)
         self.assertEqual(tp.load(s.get_)[0]["chain"], "skipped")
 
+    def test_promised_in_thread_goes_right_away(self):
+        """Anya, 3.12.2026: «рассказываю в ветке 👇» - the chain goes out at once, no people needed."""
+        s = Store()
+        picked = [{"tid": "t01", "text": "очень рекомендую «12 недель в году» 📖 рассказываю в ветке 👇",
+                   "reply": "r", "reply2": "r2", "reply3": "r3"}]
+        tp.put_day(s.get_, s.set_, DAY, picked, now=EARLY)
+        fake = FakeThreads(replies=0)
+        t0 = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)
+        tp.run_once(s.get_, s.set_, "TOK", now=t0, post=fake.post, get=fake.get)
+        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=2), post=fake.post, get=fake.get)
+        self.assertEqual(len(fake.posts), 4)  # thread + 3 replies
+        self.assertEqual(tp.load(s.get_)[0]["chain"], "posted")
+
+    def test_promise_words(self):
+        self.assertTrue(tp.promises_chain("рассказываю в ветке 👇"))
+        self.assertTrue(tp.promises_chain("подробности в комментариях"))
+        self.assertFalse(tp.promises_chain("год слишком длинный, чтобы торопиться"))
+
     def test_resend_does_not_post_twice(self):
         s = Store()
         tp.put_day(s.get_, s.set_, DAY, items(2), now=EARLY)

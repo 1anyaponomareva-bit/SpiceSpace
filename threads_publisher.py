@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -83,6 +84,16 @@ CHAIN_GIVE_UP = timedelta(hours=24)
 CHAIN_FAST = timedelta(hours=2)  # checked every 10 minutes at first, then every 30
 OWN_USERNAMES = {"panomarieva"}  # Anya's own replies from the app never count as people
 CHAIN_CHECK_AFTER = timedelta(minutes=20)
+# Anya, 3.12.2026: a thread that says «рассказываю в ветке 👇» gets its chain right away,
+# without waiting for people - otherwise the promised story is missing.
+CHAIN_PROMISED_AFTER = timedelta(minutes=1)
+_PROMISE = re.compile(r"в\s+ветк|в\s+комментар|в\s+коммент|👇|in the (thread|replies|comments)|below", re.I)
+
+
+def promises_chain(text: Any) -> bool:
+    return bool(_PROMISE.search(str(text or "")))
+
+
 CHAIN_BACKFILL_GAP = timedelta(minutes=6)
 MAX_ATTEMPTS = 3
 KEEP_DAYS = 4
@@ -451,29 +462,35 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
             if it.get("status") != "posted" or not it.get("reply") or it.get("chain"):
                 continue
             posted = _parse(it.get("posted_at"))
-            if not posted or now - posted < CHAIN_CHECK_AFTER:
+            promised = promises_chain(it.get("text"))
+            if not posted or now - posted < (CHAIN_PROMISED_AFTER if promised else CHAIN_CHECK_AFTER):
                 continue
             not_before = _parse(it.get("chain_not_before"))
             if not_before and now < not_before:
                 continue
-            if now - posted >= CHAIN_GIVE_UP:
-                it["chain"] = "skipped"  # nobody joined in a day: no replies under an empty thread
+            if promised:
+                replies = -1  # «рассказываю в ветке 👇»: the story goes out without waiting for people
                 changed = True
-                log.info("threads chain skipped tid=%s: under %s people in a day", it.get("tid"), CHAIN_MIN_PEOPLE)
-                continue
-            last_check = _parse(it.get("chain_checked_at"))
-            every = timedelta(minutes=10 if now - posted < CHAIN_FAST else 30)
-            if last_check and now - last_check < every:
-                continue
-            try:
-                replies = _people_count(token, it["post_id"], get=get)
-            except Exception as e:
-                log.warning("threads people count failed tid=%s: %s", it.get("tid"), type(e).__name__)
-                replies = 0
-            it["chain_checked_at"] = _iso(now)
-            changed = True
-            if replies < CHAIN_MIN_PEOPLE:
-                continue
+            else:
+                if now - posted >= CHAIN_GIVE_UP:
+                    it["chain"] = "skipped"  # nobody joined in a day: no replies under an empty thread
+                    changed = True
+                    log.info("threads chain skipped tid=%s: under %s people in a day", it.get("tid"),
+                             CHAIN_MIN_PEOPLE)
+                    continue
+                last_check = _parse(it.get("chain_checked_at"))
+                every = timedelta(minutes=10 if now - posted < CHAIN_FAST else 30)
+                if last_check and now - last_check < every:
+                    continue
+                try:
+                    replies = _people_count(token, it["post_id"], get=get)
+                except Exception as e:
+                    log.warning("threads people count failed tid=%s: %s", it.get("tid"), type(e).__name__)
+                    replies = 0
+                it["chain_checked_at"] = _iso(now)
+                changed = True
+                if replies < CHAIN_MIN_PEOPLE:
+                    continue
             try:
                 r1 = _publish_text(token, it["reply"], reply_to=it["post_id"], post=post, get=get, sleep=sleep)
                 it["reply_id"] = r1
