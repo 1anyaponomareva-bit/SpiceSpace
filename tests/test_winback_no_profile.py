@@ -33,6 +33,19 @@ class NoProfileWinback(unittest.TestCase):
         text = winback.onb_text(0, "ru", out[0]["profile"]["name"])
         self.assertTrue(text.startswith("Anna, привет"), text)
 
+    def test_recently_quiet_first(self):
+        flows = {
+            20 + i: {"onboarding": {"step": 3, "name": "Z", "language_code": "ru",
+                                    "timezone": "Asia/Ho_Chi_Minh",
+                                    "last_activity_at": f"2026-11-{d}T12:00:00"}}
+            for i, d in enumerate(["05", "30", "15"])
+        }
+        with mock.patch.object(main.db_store, "kv_get", return_value={}), \
+             mock.patch.object(main.db_store, "load_all_profiles", return_value={}), \
+             mock.patch.object(main.db_store, "load_flow_blobs_since", return_value=flows):
+            out = main._winback_plan(datetime(2026, 12, 2, 13, 0, tzinfo=timezone.utc))
+        self.assertEqual([p["cid"] for p in out], [21, 22, 20])
+
     def test_her_evening_only(self):
         self.assertEqual(plan(datetime(2026, 12, 2, 5, 0, tzinfo=timezone.utc)), [])  # noon there
 

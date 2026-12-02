@@ -6925,6 +6925,9 @@ def _winback_plan(now: datetime, *, check_hour: bool = True) -> list[dict]:
         n = winback.step(kind, st, anchor, today)
         out.append({"cid": cid, "kind": kind, "n": n, "anchor": anchor, "today": today,
                     "lang": lang, "profile": prof})
+    # Anya, 3.12.2026: 198 in the evening queue, 25 per run, and she was last. The ones who
+    # went quiet most recently go first: they are the likeliest to answer.
+    out.sort(key=lambda it: it["anchor"], reverse=True)
     return out
 
 
@@ -6965,8 +6968,8 @@ async def _winback_send(bot, item: dict, model_names: list[str]) -> bool:
         await bot.send_message(chat_id=cid, text=sanitize_bot_reply(text), reply_markup=markup)
     except Exception as e:
         log.warning("winback %s failed cid=%s: %s", kind, cid, e)
-        # no profile to mark as blocked: count it as done so it isn't retried every 20 minutes
-        return bool(prof.get("no_profile") and is_telegram_block_error(e))
+        # blocked the bot: count it as done so it isn't retried every 20 minutes
+        return is_telegram_block_error(e)
     histories.setdefault(cid, []).append({"role": "model", "parts": [text]})
     with suppress(Exception):
         db_store.save_history_turn(cid, "model", text)
