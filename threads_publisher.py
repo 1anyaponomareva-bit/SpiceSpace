@@ -7,8 +7,10 @@ Pools, Moscow time (her audience): morning 9-11, day 13-15, evening 19-21. Insid
 pool threads go out one by one, a random SPACING_MIN..SPACING_MAX apart (an even
 12-minute beat looked robotic; Anya, 18.11.2026: 15 a day, 5 per pool). Each thread may carry a two-message
 chain: `reply` (no link) under the thread, then `reply2` (with the link) under `reply`.
-The chain goes out once the thread has CHAIN_MIN_REPLIES comments, or CHAIN_AFTER
-after posting, whichever comes first.
+The chain goes out only once CHAIN_MIN_PEOPLE other people have commented (Anya, 2.12.2026:
+«если в ветке нет минимум 3 комментариев от людей, то мы не пишем остальные комментарии ветки.
+А то это щас на спам похоже»); our own replies don't count. No such comments within
+CHAIN_GIVE_UP of posting: no chain under that thread at all.
 
 Two accounts (Anya, 22.11.2026): "ru" (the first one, Moscow pools) and "en" (@anyapnm,
 US Eastern pools 8-10, 12-14, 19-21). Every item carries `account` (missing = "ru"); a
@@ -76,8 +78,10 @@ LATE_STEP_MIN, LATE_STEP_MAX = 10, 12  # window already over when the picks came
 SPACING_MIN, SPACING_MAX = 15, 25  # minutes between threads in a pool
 TIGHT_MIN, TIGHT_MAX = 10, 12  # evening pool that would run past 23:59 Moscow
 MIN_TIGHT = 5  # never closer than this, even when the evening is overfull
-CHAIN_MIN_REPLIES = 15
-CHAIN_AFTER = timedelta(hours=2)
+CHAIN_MIN_PEOPLE = 3  # comments from other accounts before reply / reply2 / reply3 go out
+CHAIN_GIVE_UP = timedelta(hours=24)
+CHAIN_FAST = timedelta(hours=2)  # checked every 10 minutes at first, then every 30
+OWN_USERNAMES = {"panomarieva"}  # Anya's own replies from the app never count as people
 CHAIN_CHECK_AFTER = timedelta(minutes=20)
 CHAIN_BACKFILL_GAP = timedelta(minutes=6)
 MAX_ATTEMPTS = 3
@@ -391,6 +395,17 @@ def _reply_count(token: str, post_id: str, get: Getter = http_get) -> int:
     return 0
 
 
+def _people_count(token: str, post_id: str, get: Getter = http_get) -> int:
+    """Comments anywhere in the thread's conversation from other accounts (not ours)."""
+    data = get(f"{THREADS_BASE}/{post_id}/conversation",
+               {"fields": "id,username,is_reply_owned_by_me", "limit": 100, "access_token": token}) or {}
+    return sum(
+        1 for r in data.get("data") or []
+        if isinstance(r, dict) and not r.get("is_reply_owned_by_me")
+        and str(r.get("username") or "").strip().lstrip("@").lower() not in OWN_USERNAMES
+    )
+
+
 def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
              post: Poster = http_post, get: Getter = http_get,
              sleep: Callable[[float], None] | None = None,
@@ -441,16 +456,23 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
             not_before = _parse(it.get("chain_not_before"))
             if not_before and now < not_before:
                 continue
+            if now - posted >= CHAIN_GIVE_UP:
+                it["chain"] = "skipped"  # nobody joined in a day: no replies under an empty thread
+                changed = True
+                log.info("threads chain skipped tid=%s: under %s people in a day", it.get("tid"), CHAIN_MIN_PEOPLE)
+                continue
             last_check = _parse(it.get("chain_checked_at"))
-            if last_check and now - last_check < timedelta(minutes=10) and now - posted < CHAIN_AFTER:
+            every = timedelta(minutes=10 if now - posted < CHAIN_FAST else 30)
+            if last_check and now - last_check < every:
                 continue
             try:
-                replies = _reply_count(token, it["post_id"], get=get)
-            except Exception:
+                replies = _people_count(token, it["post_id"], get=get)
+            except Exception as e:
+                log.warning("threads people count failed tid=%s: %s", it.get("tid"), type(e).__name__)
                 replies = 0
             it["chain_checked_at"] = _iso(now)
             changed = True
-            if replies < CHAIN_MIN_REPLIES and now - posted < CHAIN_AFTER:
+            if replies < CHAIN_MIN_PEOPLE:
                 continue
             try:
                 r1 = _publish_text(token, it["reply"], reply_to=it["post_id"], post=post, get=get, sleep=sleep)

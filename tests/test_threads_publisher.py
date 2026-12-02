@@ -36,6 +36,9 @@ class FakeThreads:
     def get(self, url, params):
         if "status" in str(params.get("fields")):
             return {"status": "FINISHED"}
+        if url.endswith("/conversation"):  # our own replies plus self.replies people
+            own = [{"id": "o1", "is_reply_owned_by_me": True}, {"id": "o2", "username": "panomarieva"}]
+            return {"data": own + [{"id": f"u{i}", "username": f"user{i}"} for i in range(self.replies)]}
         return {"data": [{"name": "replies", "values": [{"value": self.replies}]}]}
 
 
@@ -142,12 +145,12 @@ class RunTests(unittest.TestCase):
     def test_chain_after_enough_comments(self):
         s = Store()
         tp.put_day(s.get_, s.set_, DAY, items(1, reply="а у меня…", reply2="вот ссылка"), now=EARLY)
-        fake = FakeThreads(replies=3)
+        fake = FakeThreads(replies=2)
         t0 = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)
         tp.run_once(s.get_, s.set_, "TOK", now=t0, post=fake.post, get=fake.get)
         tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=30), post=fake.post, get=fake.get)
-        self.assertEqual(len(fake.posts), 1)  # 3 comments, 30 min: wait
-        fake.replies = 16
+        self.assertEqual(len(fake.posts), 1)  # 2 people (our own replies don't count): wait
+        fake.replies = 3
         tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=45), post=fake.post, get=fake.get)
         self.assertEqual(len(fake.posts), 3)
         thread_id = tp.load(s.get_)[0]["post_id"]
@@ -155,14 +158,20 @@ class RunTests(unittest.TestCase):
         self.assertEqual(fake.posts[2]["reply_to_id"], tp.load(s.get_)[0]["reply_id"])
         self.assertEqual(fake.posts[2]["text"], "вот ссылка")
 
-    def test_chain_after_two_hours_anyway(self):
+    def test_no_people_no_chain(self):
+        """Anya, 2.12.2026: under 3 comments from people - no replies at all, it looks like spam."""
         s = Store()
-        tp.put_day(s.get_, s.set_, DAY, items(1, reply="r", reply2="r2"), now=EARLY)
-        fake = FakeThreads(replies=0)
+        tp.put_day(s.get_, s.set_, DAY, items(1, reply="r", reply2="r2", reply3="r3"), now=EARLY)
+        fake = FakeThreads(replies=2)
         t0 = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)
         tp.run_once(s.get_, s.set_, "TOK", now=t0, post=fake.post, get=fake.get)
-        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(hours=2, minutes=1), post=fake.post, get=fake.get)
-        self.assertEqual(tp.load(s.get_)[0]["chain"], "posted")
+        for h in (2, 5, 12, 23):
+            tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(hours=h, minutes=1), post=fake.post, get=fake.get)
+        self.assertEqual(len(fake.posts), 1)  # the thread only
+        fake.replies = 5  # too late: a day has passed
+        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(hours=24, minutes=1), post=fake.post, get=fake.get)
+        self.assertEqual(len(fake.posts), 1)
+        self.assertEqual(tp.load(s.get_)[0]["chain"], "skipped")
 
     def test_resend_does_not_post_twice(self):
         s = Store()
@@ -178,7 +187,7 @@ class RunTests(unittest.TestCase):
     def test_resend_adds_chain_to_posted_thread(self):
         s = Store()
         tp.put_day(s.get_, s.set_, DAY, items(2), now=EARLY)  # no chains
-        fake = FakeThreads()
+        fake = FakeThreads(replies=3)
         t = datetime(2026, 11, 18, 7, 0, tzinfo=timezone.utc)
         tp.run_once(s.get_, s.set_, "TOK", now=t, post=fake.post, get=fake.get)
         tp.run_once(s.get_, s.set_, "TOK", now=t + timedelta(minutes=1), post=fake.post, get=fake.get)
