@@ -173,18 +173,45 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(fake.posts), 1)
         self.assertEqual(tp.load(s.get_)[0]["chain"], "skipped")
 
-    def test_promised_in_thread_goes_right_away(self):
-        """Anya, 3.12.2026: «рассказываю в ветке 👇» - the chain goes out at once, no people needed."""
+    def _story(self, picked, people):
         s = Store()
-        picked = [{"tid": "t01", "text": "очень рекомендую «12 недель в году» 📖 рассказываю в ветке 👇",
-                   "reply": "r", "reply2": "r2", "reply3": "r3"}]
         tp.put_day(s.get_, s.set_, DAY, picked, now=EARLY)
-        fake = FakeThreads(replies=0)
+        fake = FakeThreads(replies=people)
         t0 = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)
         tp.run_once(s.get_, s.set_, "TOK", now=t0, post=fake.post, get=fake.get)
         tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=2), post=fake.post, get=fake.get)
-        self.assertEqual(len(fake.posts), 4)  # thread + 3 replies
+        return s, fake, t0
+
+    def test_story_right_away_closing_waits_for_people(self):
+        """Anya, 4.12.2026: the story replies go at once, the link/Спейс replies only after 3 people."""
+        picked = [{"tid": "t01", "text": "тред", "reply": "r", "reply2": "r2", "reply3": "r3", "story_replies": 2}]
+        s, fake, t0 = self._story(picked, people=0)
+        self.assertEqual([p["text"] for p in fake.posts], ["тред", "r", "r2"])
+        self.assertEqual(fake.posts[2]["reply_to_id"], tp.load(s.get_)[0]["reply_id"])  # r2 under r
+        self.assertIsNone(tp.load(s.get_)[0].get("chain"))
+        fake.replies = 3
+        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(minutes=30), post=fake.post, get=fake.get)
+        self.assertEqual([p["text"] for p in fake.posts][-1], "r3")
+        self.assertEqual(fake.posts[-1]["reply_to_id"], tp.load(s.get_)[0]["reply2_id"])
         self.assertEqual(tp.load(s.get_)[0]["chain"], "posted")
+
+    def test_story_then_nobody_closing_skipped(self):
+        picked = [{"tid": "t01", "text": "тред", "reply": "r", "reply2": "r2", "story_replies": 1}]
+        s, fake, t0 = self._story(picked, people=0)
+        tp.run_once(s.get_, s.set_, "TOK", now=t0 + timedelta(hours=24, minutes=1), post=fake.post, get=fake.get)
+        self.assertEqual([p["text"] for p in fake.posts], ["тред", "r"])
+        self.assertEqual(tp.load(s.get_)[0]["chain"], "skipped")
+
+    def test_no_story_field_promise_means_first_reply(self):
+        """«рассказываю в ветке 👇» without story_replies: the first reply only, the link waits."""
+        picked = [{"tid": "t01", "text": "рассказываю в ветке 👇", "reply": "r", "reply2": "r2", "reply3": "r3"}]
+        s, fake, t0 = self._story(picked, people=0)
+        self.assertEqual([p["text"] for p in fake.posts], ["рассказываю в ветке 👇", "r"])
+
+    def test_story_zero_waits(self):
+        picked = [{"tid": "t01", "text": "рассказываю в ветке 👇", "reply": "r", "story_replies": 0}]
+        s, fake, t0 = self._story(picked, people=0)
+        self.assertEqual(len(fake.posts), 1)
 
     def test_promise_words(self):
         self.assertTrue(tp.promises_chain("рассказываю в ветке 👇"))

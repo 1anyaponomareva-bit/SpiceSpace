@@ -11,6 +11,8 @@ The chain goes out only once CHAIN_MIN_PEOPLE other people have commented (Anya,
 «если в ветке нет минимум 3 комментариев от людей, то мы не пишем остальные комментарии ветки.
 А то это щас на спам похоже»); our own replies don't count. No such comments within
 CHAIN_GIVE_UP of posting: no chain under that thread at all.
+Exception (Anya, 4.12.2026): the first `story_replies` (0-2) replies continue the story and go
+out right away; only the closing ones (link, Спейс) wait for the people.
 
 Two accounts (Anya, 22.11.2026): "ru" (the first one, Moscow pools) and "en" (@anyapnm,
 US Eastern pools 8-10, 12-14, 19-21). Every item carries `account` (missing = "ru"); a
@@ -84,14 +86,36 @@ CHAIN_GIVE_UP = timedelta(hours=24)
 CHAIN_FAST = timedelta(hours=2)  # checked every 10 minutes at first, then every 30
 OWN_USERNAMES = {"panomarieva"}  # Anya's own replies from the app never count as people
 CHAIN_CHECK_AFTER = timedelta(minutes=20)
-# Anya, 3.12.2026: a thread that says «рассказываю в ветке 👇» gets its chain right away,
-# without waiting for people - otherwise the promised story is missing.
+# Anya, 4.12.2026: replies that continue the story go out right away (without them the thread
+# reads as unfinished); the closing replies (link, Спейс) still wait for 3 people.
+# `story_replies` (0-2) says how many first replies are the story. Not given: a thread that
+# promises a continuation («рассказываю в ветке 👇», 3.12.2026) counts its first reply as story.
 CHAIN_PROMISED_AFTER = timedelta(minutes=1)
 _PROMISE = re.compile(r"в\s+ветк|в\s+комментар|в\s+коммент|👇|in the (thread|replies|comments)|below", re.I)
+PARTS = (("reply", "reply_id"), ("reply2", "reply2_id"), ("reply3", "reply3_id"))
 
 
 def promises_chain(text: Any) -> bool:
     return bool(_PROMISE.search(str(text or "")))
+
+
+def story_count(it: dict) -> int:
+    raw = it.get("story_replies")
+    if raw is None or raw == "":
+        return 1 if promises_chain(it.get("text")) else 0
+    try:
+        return max(0, min(2, int(raw)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parts(it: dict) -> list[tuple[str, str]]:
+    out = []
+    for key, id_key in PARTS:
+        if not str(it.get(key) or "").strip():
+            break
+        out.append((key, id_key))
+    return out
 
 
 CHAIN_BACKFILL_GAP = timedelta(minutes=6)
@@ -186,6 +210,7 @@ def schedule(day: date, items: list[dict], now: datetime | None = None,
                 "reply": str(it.get("reply") or "").strip()[:MAX_TEXT],
                 "reply2": str(it.get("reply2") or "").strip()[:MAX_TEXT],
                 "reply3": str(it.get("reply3") or "").strip()[:MAX_TEXT],  # 30.11.2026: a 3rd reply
+                "story_replies": story_count({**it, "text": text}),
                 "status": "queued",
                 "attempts": 0,
             })
@@ -224,6 +249,7 @@ def _schedule_windows(day: date, items: list[dict], now: datetime, rng: random.R
                 "reply": str(it.get("reply") or "").strip()[:MAX_TEXT],
                 "reply2": str(it.get("reply2") or "").strip()[:MAX_TEXT],
                 "reply3": str(it.get("reply3") or "").strip()[:MAX_TEXT],
+                "story_replies": story_count({**it, "text": text}),
                 "status": "queued",
                 "attempts": 0,
             })
@@ -314,6 +340,7 @@ def put_day(kv_get, kv_set, day: date, picked: list[dict], now: datetime | None 
                 "reply": str(p.get("reply") or "").strip()[:MAX_TEXT],
                 "reply2": str(p.get("reply2") or "").strip()[:MAX_TEXT],
                 "reply3": str(p.get("reply3") or "").strip()[:MAX_TEXT],
+                "story_replies": p.get("story_replies"),
             }
             for p in picked
         }
@@ -324,6 +351,7 @@ def put_day(kv_get, kv_set, day: date, picked: list[dict], now: datetime | None 
             new = by_tid.get(x.get("tid"))
             if new and new.get("reply"):
                 x["reply"], x["reply2"], x["reply3"] = new["reply"], new.get("reply2", ""), new.get("reply3", "")
+                x["story_replies"] = story_count({**new, "text": x.get("text")})
                 x["chain_not_before"] = _iso(slot)
                 slot += CHAIN_BACKFILL_GAP
         fresh = [x for x in planned if x["tid"] not in done]
@@ -462,14 +490,19 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
             if it.get("status") != "posted" or not it.get("reply") or it.get("chain"):
                 continue
             posted = _parse(it.get("posted_at"))
-            promised = promises_chain(it.get("text"))
-            if not posted or now - posted < (CHAIN_PROMISED_AFTER if promised else CHAIN_CHECK_AFTER):
+            parts = _parts(it)
+            done = 0
+            while done < len(parts) and it.get(parts[done][1]):
+                done += 1
+            story = min(story_count(it), len(parts))
+            in_story = done < story
+            if not posted or now - posted < (CHAIN_PROMISED_AFTER if in_story else CHAIN_CHECK_AFTER):
                 continue
             not_before = _parse(it.get("chain_not_before"))
             if not_before and now < not_before:
                 continue
-            if promised:
-                replies = -1  # «рассказываю в ветке 👇»: the story goes out without waiting for people
+            if in_story:
+                replies = -1  # the story part: no waiting for people
                 changed = True
             else:
                 if now - posted >= CHAIN_GIVE_UP:
@@ -492,17 +525,18 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
                 if replies < CHAIN_MIN_PEOPLE:
                     continue
             try:
-                r1 = _publish_text(token, it["reply"], reply_to=it["post_id"], post=post, get=get, sleep=sleep)
-                it["reply_id"] = r1
-                if it.get("reply2"):
-                    r2 = _publish_text(token, it["reply2"], reply_to=r1, post=post, get=get, sleep=sleep)
-                    it["reply2_id"] = r2
-                    if it.get("reply3"):  # 30.11.2026: the 3rd answer, under reply2
-                        it["reply3_id"] = _publish_text(token, it["reply3"], reply_to=r2, post=post, get=get,
-                                                        sleep=sleep)
-                it["chain"] = "posted"
-                it["chain_at"] = _iso(now)
-                log.info("threads chain posted tid=%s replies=%s", it.get("tid"), replies)
+                # each reply goes under the previous one (reply3 since 30.11.2026)
+                for i in range(done, story if in_story else len(parts)):
+                    key, id_key = parts[i]
+                    parent = it[parts[i - 1][1]] if i else it["post_id"]
+                    it[id_key] = _publish_text(token, it[key], reply_to=parent, post=post, get=get, sleep=sleep)
+                if in_story and story < len(parts):
+                    it["story_at"] = _iso(now)
+                    log.info("threads story posted tid=%s parts=%s", it.get("tid"), story)
+                else:
+                    it["chain"] = "posted"
+                    it["chain_at"] = _iso(now)
+                    log.info("threads chain posted tid=%s replies=%s", it.get("tid"), replies)
             except Exception as e:
                 it["chain_attempts"] = int(it.get("chain_attempts") or 0) + 1
                 it["chain_error"] = str(e)[:200]
@@ -519,7 +553,7 @@ def run_once(kv_get, kv_set, token: str, now: datetime | None = None,
 def summary(items: list[dict]) -> list[dict]:
     """What the owner may see: no tokens, short texts."""
     keys = ("day", "tid", "pool", "at", "status", "posted_at", "post_id", "chain", "chain_at",
-            "reply_id", "reply2_id", "reply3_id", "chain_not_before", "error", "chain_error")
+            "reply_id", "reply2_id", "reply3_id", "story_replies", "chain_not_before", "error", "chain_error")
     return [{k: x.get(k) for k in keys if x.get(k) is not None}
             | {"account": account_of(x), "text": str(x.get("text") or "")[:80]}
             for x in items]
