@@ -104,6 +104,10 @@ def days_of(text: object) -> tuple[int, ...] | None:
     named = tuple(d for d, rx in _DAY_WORDS if re.search(rx, low))
     if named:
         return named
+    weekly = re.search(r"в\s+неделю|a\s+week|per\s+week|weekly", low)
+    # Anya 7.12.2026: «есть три раза в день» is every day, not 3 days a week
+    if not weekly and re.search(r"в\s+день|a\s+day|per\s+day|в\s+сутки", low):
+        return ALL
     m = re.search(r"(\d)\s*(?:-\s*\d\s*)?(?:раз|times|x\b|р\b)", low) or re.search(r"(\d)\s*(?:-\s*\d\s*)?(?:a|per|в)\s+(?:week|неделю)", low)
     if m:
         return _SPREAD.get(max(1, min(7, int(m.group(1)))))

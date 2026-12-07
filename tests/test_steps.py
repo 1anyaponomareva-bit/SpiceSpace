@@ -57,6 +57,19 @@ class Derive(unittest.TestCase):
         self.assertEqual(steps.days_of("ежедневно"), steps.ALL)
         self.assertEqual(steps.days_of("3 times a week"), (0, 2, 4))
         self.assertIsNone(steps.days_of("есть меньше сладкого"))
+        # Anya 7.12: «три раза в день» is every day
+        self.assertEqual(steps.days_of("есть три раза в день без пропусков"), steps.ALL)
+        self.assertEqual(steps.days_of("пить воду 2 раза в день"), steps.ALL)
+        self.assertEqual(steps.days_of("ходить 10 000 шагов в день по часам"), steps.ALL)
+        self.assertEqual(steps.days_of("eat 3 times a day"), steps.ALL)
+        self.assertEqual(steps.days_of("тренировка 3 раза в неделю по 1 разу в день"), (0, 2, 4))
+
+    def test_her_plan_7_12(self):
+        st = steps.load(flags(plan={
+            "step": "ходить 10 000 шагов в день по часам; делать растяжку по 20 минут каждый день; есть три раза в день без пропусков",
+            "weekdays": "3-4 раза",
+        }))
+        self.assertEqual([s["days"] for s in st], [list(steps.ALL)] * 3)
 
     def test_when_label(self):
         self.assertEqual(steps.when_label([0, 2, 4]), "пн, ср, пт")
