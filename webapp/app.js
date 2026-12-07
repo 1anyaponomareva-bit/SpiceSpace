@@ -1280,8 +1280,9 @@
       `</svg><b>${escapeHtml(String(p.day))}<small>${en ? 'of 84' : 'из 84'}</small></b></div>` +
       `<div class="path-stats">` +
       stat(en ? 'in a row' : 'подряд', days(Number(p.streak || 0))) +
-      (list.length ? stat(en ? 'today' : 'сегодня', `${got} ${en ? 'of' : 'из'} ${list.length}`) : '') +
       stat(en ? 'left' : 'осталось', days(Number(p.left || 0))) +
+      // Anya 7.12: «Сегодня выполнено шагов 1 из 3», the last line
+      (list.length ? stat(en ? 'steps done today' : 'сегодня выполнено шагов', `${got} ${en ? 'of' : 'из'} ${list.length}`) : '') +
       `</div></div>`;
     host.hidden = false;
   }
