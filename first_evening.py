@@ -267,6 +267,25 @@ T = {
             "планер на следующую. Сделаем это вместе?"
         ),
         "paywall": "{name}, чтобы я была с тобой каждый день, нужен доступ 🌙 Оформить можно кнопкой ниже.",
+        # Anya, 7.12.2026: 2 days with Space before paying («ты вообще не понимаешь за что платишь»)
+        "trial_start": (
+            "Теперь о том, как дальше 🤍\n\n"
+            "Следующие 2 дня мы пробуем вместе. Утром я напишу первой и напомню про твои шаги, "
+            "вечером спрошу, как прошло. Шаги отмечай в планере. А если захочешь что-то поменять "
+            "в плане, просто напиши мне.\n\n"
+            "Через 2 дня вечером решишь, идём ли дальше.\n\n"
+            "Когда тебе удобно, чтобы я писала?"
+        ),
+        "trial_offer": (
+            "{name}, наши 2 дня позади. {result}\n\n"
+            "Обычно всё ломается на 3-4 день: дела, усталость, «начну с понедельника». "
+            "Как раз дальше я нужна больше всего: пишу первой, в тяжёлый день даю минимум, после пропуска "
+            "помогаю вернуться, а раз в неделю разбираем, как прошло.\n\n"
+            "3 месяца - это весь путь до цели{cheaper}. Если решишь до завтрашнего вечера, дарю ещё 2 недели. "
+            "Отменить можно в любой момент."
+        ),
+        "trial_result": "За эти дни ты отметила {done} из {total} шагов 🤍",
+        "trial_result_none": "План у тебя есть, и шаги никуда не делись 🤍",
         "did": "Сделала",
         "did_min": "Сегодня минимум",
         "not_now": "Не сейчас",
@@ -448,6 +467,24 @@ T = {
             "for the next one. Shall we do it together?"
         ),
         "paywall": "{name}, to have me with you every day, you need access 🌙 You can get it with the button below.",
+        "trial_start": (
+            "Now, how it goes from here 🤍\n\n"
+            "For the next 2 days we try it together. In the morning I'll write first and remind you about your steps, "
+            "in the evening I'll ask how it went. Mark your steps in the planner. If you want to change "
+            "something in the plan, just write to me.\n\n"
+            "In 2 days, in the evening, you'll decide whether we go on.\n\n"
+            "When would you like me to write?"
+        ),
+        "trial_offer": (
+            "{name}, our 2 days are behind us. {result}\n\n"
+            "Things usually break on day 3-4: errands, tiredness, «I'll start on Monday». "
+            "That's exactly when I'm needed most: I write first, give you a minimum on hard days, help you "
+            "get back after a miss, and once a week we review how it went.\n\n"
+            "3 months is the whole path to your goal. If you decide by tomorrow evening, I'll add 2 more weeks. "
+            "You can cancel any time."
+        ),
+        "trial_result": "In these days you marked {done} of {total} steps 🤍",
+        "trial_result_none": "You have your plan, and your steps are waiting 🤍",
         "did": "Done",
         "did_min": "Minimum today",
         "not_now": "Not now",
@@ -1307,9 +1344,16 @@ def bonus_applies(flags: dict, plan: str, paid_on: date) -> bool:
     return 0 <= (paid_on - shown).days <= 1
 
 
-def week_touch_kind(day_index: int) -> str:
+def week_touch_kind(day_index: int, trial: bool = False) -> str:
     """Week 1 without access, one message a day (day_index 0 = the first evening):
-    'step', 'day3' (with the offer), 'day6' (the review together?) or ''."""
+    'step', 'day3' (with the offer), 'day6' (the review together?) or ''.
+    trial: she had the 2 days (7.12.2026), the touches start on day 3, the first day without access."""
+    if trial:
+        if day_index == 3:
+            return "day3"
+        if day_index == 6:
+            return "day6"
+        return "step" if 4 <= day_index <= 5 else ""
     if day_index == 2:
         return "day3"
     if day_index == 5:
@@ -1331,6 +1375,39 @@ def week_touch(kind: str, fields: dict, lang: str) -> str:
 
 
 FLAG_TIMES = "fe_times"  # she picked her morning / evening times after paying
+
+# Anya, 7.12.2026: 2 days with Space before paying. fe_trial = the day of the first evening when the
+# 2 days began (only people who got them; nobody earlier). Days 0, 1, 2 have access; on the evening
+# of day 2 the offer with her results. FE_TRIAL=0 brings back «no free days» for new evenings.
+TRIAL_ON = os.getenv("FE_TRIAL", "1").strip() != "0"
+FLAG_TRIAL = "fe_trial"
+FLAG_TRIAL_OFFER = "fe_trial_offer"
+TRIAL_DAYS = 3  # the first evening + 2 days
+
+
+def trial_day(flags: object, today: date) -> int | None:
+    """Days since the 2 days began (0 = the first evening); None if she never had them."""
+    if not isinstance(flags, dict):
+        return None
+    try:
+        start = date.fromisoformat(str(flags.get(FLAG_TRIAL) or "")[:10])
+    except ValueError:
+        return None
+    return (today - start).days
+
+
+def in_trial(flags: object, today: date) -> bool:
+    d = trial_day(flags, today)
+    return d is not None and 0 <= d < TRIAL_DAYS
+
+
+def trial_offer_text(lang: str, name: str, done: int, total: int, cheaper: bool = False) -> str:
+    result = t(lang, "trial_result", done=done, total=total) if total and done else t(lang, "trial_result_none")
+    extra = t(lang, "offer_cheaper") if cheaper and _ru(lang) else ""
+    text = str(t(lang, "trial_offer", name=name or "", result=result, cheaper=extra))
+    if text.startswith(", "):  # no name
+        text = text[2:3].upper() + text[3:]
+    return text.strip()
 
 
 def times_keyboard(lang: str) -> InlineKeyboardMarkup:

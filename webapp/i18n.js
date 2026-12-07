@@ -126,8 +126,8 @@ const translations = {
     welcome_title: 'Привет, я Спейс',
     welcome_desc:
       'Помогаю не сливаться с целей. Помню что ты говорила вчера. Мягко тыкаю если забываешь про себя.',
-    welcome_btn: 'Начать пробный период →',
-    welcome_trial: 'Пробный период 3 дня, дальше по подписке',
+    welcome_btn: 'Начать →',
+    welcome_trial: '2 дня пробуем вместе, потом решишь',
   },
   en: {
     greeting_morning: 'Good morning,',
@@ -256,8 +256,8 @@ const translations = {
     welcome_title: "Hi, I'm Space",
     welcome_desc:
       "I help you stay on track with your goals. I remember what you said yesterday. I gently nudge you when you forget about yourself.",
-    welcome_btn: 'Start the trial →',
-    welcome_trial: '3-day trial, then a subscription',
+    welcome_btn: 'Start →',
+    welcome_trial: '2 days together first, then you decide',
   },
 };
 

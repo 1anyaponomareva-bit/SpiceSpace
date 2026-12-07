@@ -194,6 +194,42 @@ def load(flags: object, lang: str = "ru") -> list[dict]:
     return derive(pf if isinstance(pf, dict) else {}, lang)
 
 
+def edited(current: list[dict], incoming: object, salt: str = "") -> list[dict]:
+    """Her list after she changed it in the app (Anya, 7.12.2026: «я не могу откорректировать шаги»).
+    incoming: [{id?, title, days}] in her order. A known id keeps its time and minimum; a new one
+    gets a fresh id. Raises ValueError on an empty title, no days or too many steps."""
+    if not isinstance(incoming, list) or len(incoming) > MAX_STEPS:
+        raise ValueError("steps")
+    known = {s["id"]: s for s in current or []}
+    out = []
+    seen = set()
+    for i, s in enumerate(incoming):
+        if not isinstance(s, dict):
+            raise ValueError("step")
+        title = _clean(s.get("title"), 80)
+        days = sorted({int(d) for d in (s.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
+        if not title or not days:
+            raise ValueError("step")
+        sid = _clean(s.get("id"), 24)
+        old = known.get(sid)
+        if not old or sid in seen:
+            sid = "n" + hashlib.sha1(f"{salt}:{i}:{title.lower()}".encode("utf-8")).hexdigest()[:8]
+            while sid in seen or sid in known:
+                sid = "n" + hashlib.sha1(sid.encode("utf-8")).hexdigest()[:8]
+        seen.add(sid)
+        step = {"id": sid, "title": title[:1].upper() + title[1:], "days": days, "time": (old or {}).get("time", "")}
+        if old and old.get("min"):
+            step["min"] = old["min"]
+        out.append(step)
+    return out
+
+
+def brief(steps: list[dict], lang: str = "ru") -> list[dict]:
+    """All her steps for the editor in the app."""
+    return [{"id": s["id"], "title": s["title"], "days": list(s["days"]), "when": when_label(s["days"], lang)}
+            for s in steps or []]
+
+
 def planned(steps: list[dict], day: date) -> list[dict]:
     return [s for s in steps or [] if day.weekday() in s.get("days", ())]
 

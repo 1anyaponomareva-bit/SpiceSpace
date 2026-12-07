@@ -3556,9 +3556,19 @@ def _profile_is_premium_active(profile: dict, today: date) -> bool:
         return False
 
 
+def _is_owner(profile: object) -> bool:
+    """Anya's own account: always full access, she tests everything on it (7.12.2026)."""
+    if not isinstance(profile, dict):
+        return False
+    uid = str(profile.get("user_id") or profile.get("telegram_id") or "").strip()
+    return bool(uid) and uid == str(ADMIN_TELEGRAM_ID)
+
+
 def _profile_in_trial(profile: dict, today: date) -> bool:
     if fe.is_on(profile):
-        return False  # Anya, 29.11.2026: no free days, the offer comes on the first evening
+        # 29.11.2026: no free days; 7.12.2026: the 2 days for those who started them (fe_trial)
+        flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+        return fe.in_trial(flags, today)
     start_raw = _trial_start_raw(profile)
     if not start_raw:
         return True
@@ -3570,7 +3580,7 @@ def _profile_in_trial(profile: dict, today: date) -> bool:
 
 
 def _profile_has_daily_access(profile: dict, today: date) -> bool:
-    if not SUBSCRIPTIONS_ENABLED:
+    if not SUBSCRIPTIONS_ENABLED or _is_owner(profile):
         return True
     if _profile_in_trial(profile, today):
         return True
@@ -3793,7 +3803,11 @@ async def _maybe_send_trial_evening_message(
 ) -> None:
     """After the evening message: the day before the last («day3») and the last day («day4»)
     of the trial; its length depends on when she started (trial.py)."""
-    if not SUBSCRIPTIONS_ENABLED or fe.is_on(profile):
+    if fe.is_on(profile):
+        if SUBSCRIPTIONS_ENABLED:
+            await _fe_trial_offer(bot, cid, profile, today, user_profiles)
+        return
+    if not SUBSCRIPTIONS_ENABLED:
         return
     if _profile_is_premium_active(profile, today):
         return
@@ -8135,7 +8149,12 @@ async def _fe_fly(bot, cid: int) -> None:
     lang = ui_lang(prof)
     today = _profile_local_date(prof)
     gift_sent = await _fe_send_pdf_gift(bot, cid, prof, lang)
-    if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today) or not lava_pay.enabled():
+    if not SUBSCRIPTIONS_ENABLED or _profile_is_premium_active(prof, today):
+        return
+    if fe.TRIAL_ON:
+        await _fe_trial_start(bot, cid, prof, lang, today, gift_sent)
+        return
+    if not lava_pay.enabled():
         return
     with suppress(Exception):
         await lava_pay.load_offers()
@@ -8181,6 +8200,83 @@ async def _fe_fly(bot, cid: int) -> None:
         asyncio.create_task(_offer())  # in the background: her messages meanwhile are answered
     else:
         await _offer()
+
+
+async def _fe_trial_start(bot, cid: int, prof: dict, lang: str, today: date, gift_sent: bool) -> None:
+    """Anya, 7.12.2026: no offer on the first evening. The 2 days begin: Space writes morning and
+    evening, the chat is open; the time question comes now (it used to wait for the payment)."""
+    flags = prof.get("cycle_flags") if isinstance(prof.get("cycle_flags"), dict) else {}
+    if not flags.get(fe.FLAG_TRIAL):
+        _fe_mark(cid, fe.FLAG_TRIAL, today.isoformat())
+
+    async def _say() -> None:
+        if gift_sent and FE_OFFER_AFTER_GIFT_S > 0:
+            await asyncio.sleep(FE_OFFER_AFTER_GIFT_S)
+        try:
+            await bot.send_message(chat_id=cid, text=str(fe.t(lang, "trial_start")),
+                                   reply_markup=fe.times_keyboard(lang))
+            _fe_mark(cid, "fe_offer")  # the end of the evening is done: her words go to the usual chat
+        except Exception as e:
+            log.warning("first evening trial start failed cid=%s: %s", cid, e)
+
+    if gift_sent and FE_OFFER_AFTER_GIFT_S > 0:
+        asyncio.create_task(_say())
+    else:
+        await _say()
+
+
+def _fe_trial_steps_done(cid: int, profile: dict, start: date, today: date) -> tuple[int, int]:
+    """Steps marked done or minimum on the 2 days (from the day after the first evening to today)."""
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    st = goal_steps.load(flags, ui_lang(profile))
+    marks = goal_steps.marks_of(flags)
+    done = total = 0
+    d = start + timedelta(days=1)
+    while d <= today:
+        plan = goal_steps.planned(st, d)
+        total += len(plan)
+        dm = (marks.get("d") or {}).get(d.isoformat()) or {}
+        done += sum(1 for s in plan if dm.get(s["id"]) in ("true", "partial"))
+        d += timedelta(days=1)
+    return done, total
+
+
+async def _fe_trial_offer(bot, cid: int, profile: dict, today: date, user_profiles: dict[str, dict]) -> None:
+    """The evening of day 2: after the evening message, the offer with what she did in the 2 days.
+    The +2 weeks hold till the end of the next day (fe.bonus_applies)."""
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    if fe.trial_day(flags, today) != fe.TRIAL_DAYS - 1 or flags.get(fe.FLAG_TRIAL_OFFER):
+        return
+    if _profile_is_premium_active(profile, today) or not lava_pay.enabled():
+        return
+    with suppress(Exception):
+        await lava_pay.load_offers()
+    plans = lava_pay.available_plans()
+    if not plans:
+        return
+    lang = ui_lang(profile)
+    start = date.fromisoformat(str(flags.get(fe.FLAG_TRIAL))[:10])
+    done, total = _fe_trial_steps_done(cid, profile, start, today)
+    prices = {p: lava_pay.shown_price(p, lang) for p in plans}
+    try:
+        cheaper = float(lava_pay.plan_rub("3m")) < 3 * float(lava_pay.plan_rub("1m"))
+    except (TypeError, ValueError):
+        cheaper = False
+    text = fe.trial_offer_text(lang, names.real_name(profile.get("name")), done, total,
+                               cheaper=cheaper and "3m" in plans and "1m" in plans)
+    updated = db_store.mark_cycle_flag(cid, fe.FLAG_TRIAL_OFFER, today.isoformat())  # never twice
+    if isinstance(updated, dict):
+        user_profiles[str(cid)] = updated
+    updated = db_store.mark_cycle_flag(cid, fe.FLAG_BONUS, today.isoformat())
+    if isinstance(updated, dict):
+        user_profiles[str(cid)] = updated
+    try:
+        await bot.send_message(chat_id=cid, text=text,
+                               reply_markup=fe.offer_keyboard(lang, prices, plans, bonus=True))
+        _pay_mark(cid, "open", user_profiles.get(str(cid)) or profile)
+        log.info("first evening trial offer sent cid=%s done=%s/%s", cid, done, total)
+    except Exception as e:
+        log.warning("first evening trial offer failed cid=%s: %s", cid, e)
 
 
 # Anya, 30.11.2026: after the PDF gift with «Мой планер» the next message comes only a minute after she
@@ -8454,7 +8550,8 @@ async def _fe_week_touch(bot, cid: int, profile: dict, now_local: datetime, user
         start = date.fromisoformat(str(profile.get("cycle_start_date") or flags.get(fe.FLAG) or "")[:10])
     except ValueError:
         return
-    kind = fe.week_touch_kind((today - start).days)
+    tday = fe.trial_day(flags, today)
+    kind = fe.week_touch_kind(tday, trial=True) if tday is not None else fe.week_touch_kind((today - start).days)
     key = f"fe_touch_{today.isoformat()}"
     if not kind or flags.get(key):
         return
@@ -12852,7 +12949,7 @@ def calendar_endpoint(
 
 
 def _planner_paid(profile: dict, today: date) -> bool:
-    if not SUBSCRIPTIONS_ENABLED:
+    if not SUBSCRIPTIONS_ENABLED or _is_owner(profile):
         return True
     return _profile_is_premium_active(profile, today) or _profile_in_trial(profile, today)
 
@@ -12902,6 +12999,7 @@ def _planner_with_steps(payload: dict, profile: dict, *, start: date, today: dat
     lang = ui_lang(profile)
     st = goal_steps.load(flags, lang)
     payload["today_steps"] = []
+    payload["steps_all"] = goal_steps.brief(st, lang)
     if not st:
         return payload
     marks = goal_steps.marks_of(flags)
@@ -12977,6 +13075,34 @@ def planner_step_endpoint(
             "week_scores": profile.get("week_scores") or [0] * 12,
         },
     )
+    user_profiles[tid] = profile
+    return _planner_payload(tid, profile)
+
+
+@app.post("/api/planner/steps")
+def planner_steps_endpoint(
+    request: Request,
+    telegram_id: str | None = Query(default=None, min_length=1, max_length=32),
+    body: dict | None = Body(default=None),
+) -> dict:
+    """Her steps changed in the app: titles, days, a new step, a step taken away (Anya, 7.12.2026).
+    Saved as her own list (cycle_flags["steps"]); the marks stay with the steps' ids."""
+    tid = _auth_telegram_id(request, telegram_id)
+    profile = _resolve_user_profile(tid)
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=404, detail="profile not found")
+    body = body if isinstance(body, dict) else {}
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    current = goal_steps.load(flags, ui_lang(profile))
+    try:
+        new_steps = goal_steps.edited(current, body.get("steps"), salt=datetime.now(timezone.utc).isoformat())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid steps")
+    if not new_steps:
+        raise HTTPException(status_code=400, detail="no steps")
+    updated = db_store.mark_cycle_flag(int(tid), goal_steps.STATE, json.dumps(new_steps, ensure_ascii=False))
+    if isinstance(updated, dict):
+        profile = updated
     user_profiles[tid] = profile
     return _planner_payload(tid, profile)
 

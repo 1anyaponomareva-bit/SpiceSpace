@@ -1314,7 +1314,8 @@
       `<div class="today-card__head"><p class="card-label">${en ? 'my checklist for today' : 'мой чек-лист на сегодня'}</p>` +
       `<span class="badge badge--muted">${escapeHtml(stepDayLabel(iso))}</span></div>` +
       `<p class="steps-hint">${en ? 'steps that repeat by your plan · tap again for minimum or pause' : 'шаги, которые повторяются по твоему плану · нажми ещё раз - минимум или пауза'}</p>` +
-      `<div class="step-list">${rows}</div>`;
+      `<div class="step-list">${rows}</div>` +
+      `<button type="button" class="step-edit-btn" data-steps-edit="1">${en ? '✏️ change steps' : '✏️ изменить шаги'}</button>`;
     host.hidden = false;
   }
 
@@ -1329,6 +1330,7 @@
     let html =
       `<div class="pl-plan"><p class="pl-label">${en ? 'my plan for the week' : 'мой план на неделю'}</p>` +
       `<ul class="pl-plan__list">${plan}</ul>` +
+      `<button type="button" class="step-edit-btn" data-steps-edit="1">${en ? '✏️ change steps' : '✏️ изменить шаги'}</button>` +
       (hard ? `<p class="pl-label pl-plan__hard">${en ? 'on a hard day' : 'в тяжёлый день'}</p><p class="pl-value">${escapeHtml(hard)}</p>` : '') +
       `</div>`;
     const dows = (wk.days || []).map((d) => String(d.dow || '').toLowerCase());
@@ -1364,6 +1366,133 @@
       `</div><div class="trk">${grid}</div>` +
       `<div class="trk-legend">${legend.map(([c, l]) => `<span><i class="trk-cell${c ? ` trk-cell--${c}` : ''}"></i>${escapeHtml(l)}</span>`).join('')}</div></div>`;
     return html;
+  }
+
+  // 7.12.2026 (Anya: «я не могу откорректировать шаги»): change, add and take away steps by hand.
+  let stepsDraft = [];
+  const STEPS_MAX = 8;
+
+  function stepsEditorText() {
+    const en = (window.userLang || 'en') === 'en';
+    return en
+      ? { title: 'My steps', hint: 'What you do regularly for your goal, and on which days.', name: 'Step', del: 'Remove', add: '+ new step', save: 'Save', cancel: 'Cancel', ph: 'e.g. bed by 1:00', err: 'Every step needs a name and at least one day', fail: 'Could not save. Check your connection and try again.', dows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], every: 'every day' }
+      : { title: 'Мои шаги', hint: 'Что ты делаешь регулярно для цели и в какие дни.', name: 'Шаг', del: 'Убрать', add: '+ новый шаг', save: 'Сохранить', cancel: 'Отмена', ph: 'например, спать до 01:00', err: 'У каждого шага нужно название и хотя бы один день', fail: 'Не получилось сохранить. Проверь интернет и попробуй ещё раз.', dows: ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'], every: 'каждый день' };
+  }
+
+  function renderStepsEditor(errMsg) {
+    const box = document.getElementById('steps-editor');
+    if (!box) return;
+    const tx = stepsEditorText();
+    const rows = stepsDraft.map((s, i) => {
+      const chips = tx.dows.map((d, k) =>
+        `<button type="button" class="se-day${s.days.includes(k) ? ' se-day--on' : ''}" data-se-day="${i}:${k}">${escapeHtml(d)}</button>`
+      ).join('');
+      const bad = s._bad ? ' se-row--bad' : '';
+      return (
+        `<div class="se-row${bad}">` +
+        `<div class="se-row__top"><input class="se-input" type="text" maxlength="80" data-se-title="${i}" value="${escapeHtml(s.title)}" placeholder="${escapeHtml(tx.ph)}">` +
+        `<button type="button" class="se-del" data-se-del="${i}" aria-label="${escapeHtml(tx.del)}">×</button></div>` +
+        `<div class="se-days"><button type="button" class="se-day se-day--all${s.days.length === 7 ? ' se-day--on' : ''}" data-se-all="${i}">${escapeHtml(tx.every)}</button>${chips}</div>` +
+        `</div>`
+      );
+    }).join('');
+    box.innerHTML =
+      `<div class="se-panel" role="dialog" aria-modal="true">` +
+      `<p class="se-title">${escapeHtml(tx.title)}</p><p class="se-hint">${escapeHtml(tx.hint)}</p>` +
+      `<div class="se-list">${rows}</div>` +
+      (stepsDraft.length < STEPS_MAX ? `<button type="button" class="se-add" data-se-add="1">${escapeHtml(tx.add)}</button>` : '') +
+      (errMsg ? `<p class="se-err">${escapeHtml(errMsg)}</p>` : '') +
+      `<div class="se-actions"><button type="button" class="se-cancel" data-se-cancel="1">${escapeHtml(tx.cancel)}</button>` +
+      `<button type="button" class="se-save" data-se-save="1">${escapeHtml(tx.save)}</button></div>` +
+      `</div>`;
+  }
+
+  function openStepsEditor() {
+    const all = plannerData && Array.isArray(plannerData.steps_all) ? plannerData.steps_all : [];
+    stepsDraft = all.map((s) => ({ id: s.id, title: s.title, days: (s.days || []).slice() }));
+    if (!stepsDraft.length) stepsDraft.push({ id: '', title: '', days: [0, 1, 2, 3, 4, 5, 6] });
+    let box = document.getElementById('steps-editor');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'steps-editor';
+      box.className = 'se-overlay';
+      document.body.appendChild(box);
+      box.addEventListener('input', (e) => {
+        const inp = e.target.closest('[data-se-title]');
+        if (inp) stepsDraft[Number(inp.getAttribute('data-se-title'))].title = inp.value;
+      });
+      box.addEventListener('click', onStepsEditorClick);
+    }
+    renderStepsEditor();
+    box.hidden = false;
+    document.body.classList.add('se-open');
+  }
+
+  function closeStepsEditor() {
+    const box = document.getElementById('steps-editor');
+    if (box) box.hidden = true;
+    document.body.classList.remove('se-open');
+  }
+
+  async function onStepsEditorClick(e) {
+    const tx = stepsEditorText();
+    if (e.target === e.currentTarget || e.target.closest('[data-se-cancel]')) { closeStepsEditor(); return; }
+    const day = e.target.closest('[data-se-day]');
+    if (day) {
+      const [i, k] = day.getAttribute('data-se-day').split(':').map(Number);
+      const ds = stepsDraft[i].days;
+      stepsDraft[i].days = ds.includes(k) ? ds.filter((x) => x !== k) : ds.concat(k).sort();
+      haptic('light');
+      renderStepsEditor();
+      return;
+    }
+    const all = e.target.closest('[data-se-all]');
+    if (all) {
+      const i = Number(all.getAttribute('data-se-all'));
+      stepsDraft[i].days = stepsDraft[i].days.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6];
+      haptic('light');
+      renderStepsEditor();
+      return;
+    }
+    const del = e.target.closest('[data-se-del]');
+    if (del) {
+      stepsDraft.splice(Number(del.getAttribute('data-se-del')), 1);
+      if (!stepsDraft.length) stepsDraft.push({ id: '', title: '', days: [0, 1, 2, 3, 4, 5, 6] });
+      renderStepsEditor();
+      return;
+    }
+    if (e.target.closest('[data-se-add]')) {
+      stepsDraft.push({ id: '', title: '', days: [0, 1, 2, 3, 4, 5, 6] });
+      renderStepsEditor();
+      const inputs = document.querySelectorAll('#steps-editor [data-se-title]');
+      inputs[inputs.length - 1]?.focus();
+      return;
+    }
+    const save = e.target.closest('[data-se-save]');
+    if (!save || save.disabled) return;
+    let bad = false;
+    stepsDraft.forEach((s) => { s._bad = !String(s.title).trim() || !s.days.length; bad = bad || s._bad; });
+    if (bad) { renderStepsEditor(tx.err); return; }
+    save.disabled = true;
+    try {
+      const resp = await apiFetch('/api/planner/steps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ steps: stepsDraft.map((s) => ({ id: s.id, title: String(s.title).trim(), days: s.days })) }),
+      });
+      if (!resp.ok) throw new Error(`steps ${resp.status}`);
+      const data = await resp.json();
+      const keep = plannerWeek;
+      plannerData = data;
+      plannerWeek = keep;
+      hapticSuccess();
+      closeStepsEditor();
+      renderPlanner();
+      renderHomePlanner();
+    } catch (err) {
+      console.error('steps save failed:', err);
+      renderStepsEditor(tx.fail);
+    }
   }
 
   // 7.12.2026 (Anya: «очень тупит»): the circle fills at once, the save goes behind it, one by one.
@@ -1580,6 +1709,7 @@
 
   function bindPlanner() {
     document.getElementById('steps-card')?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-steps-edit]')) { openStepsEditor(); return; }
       const b = e.target.closest('[data-step]');
       if (b) markStep(b.getAttribute('data-step-date'), b.getAttribute('data-step'), b.getAttribute('data-step-mark'));
     });
@@ -1588,6 +1718,7 @@
       if (chip) markPlannerDay(chip.getAttribute('data-pl-date'), chip.getAttribute('data-pl-mark'));
     });
     document.getElementById('planner')?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-steps-edit]')) { openStepsEditor(); return; }
       const stepBtn = e.target.closest('[data-step]');
       if (stepBtn) {
         markStep(stepBtn.getAttribute('data-step-date'), stepBtn.getAttribute('data-step'), stepBtn.getAttribute('data-step-mark'));
