@@ -1887,7 +1887,10 @@ def _create_task_from_payload(telegram_id: int, profile: dict | None, body: dict
     tz = str(body.get("timezone") or "").strip() or _profile_timezone_name(profile)
     td = str(body.get("date") or "").strip()
     tt = str(body.get("time") or "").strip()
-    if not _parse_hhmm(tt):
+    # Anya 7.12.2026: a one-time thing may have no time («купить подарок»); no time - no reminder yet
+    if tt and not _parse_hhmm(tt):
+        raise ValueError("invalid time")
+    if not tt and str(body.get("repeat") or "none").strip().lower() != "none":
         raise ValueError("invalid time")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", td):
         raise ValueError("invalid date")
@@ -1902,7 +1905,7 @@ def _create_task_from_payload(telegram_id: int, profile: dict | None, body: dict
         title=str(body.get("title") or ""),
         description=str(body.get("description") or ""),
         task_date=td,
-        time_str=f"{_parse_hhmm(tt)[0]:02d}:{_parse_hhmm(tt)[1]:02d}",
+        time_str=f"{_parse_hhmm(tt)[0]:02d}:{_parse_hhmm(tt)[1]:02d}" if tt else "",
         timezone=tz,
         repeat=rep,
         days_of_week=days,
@@ -13067,7 +13070,7 @@ class TaskCreatePayload(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(default="", max_length=2000)
     date: str = Field(min_length=10, max_length=10)
-    time: str = Field(min_length=5, max_length=5)
+    time: str = Field(default="", max_length=5)
     repeat: str = Field(default="none")
     days_of_week: list[str] = Field(default_factory=list)
     remind_before_minutes: int = Field(default=0, ge=0, le=24 * 60)
@@ -13090,14 +13093,14 @@ async def create_task_endpoint(
     telegram_id: str | None = Query(default=None, min_length=1, max_length=32),
 ) -> dict:
     tid = _auth_telegram_id(request, telegram_id)
-    prof = user_profiles.get(tid)
+    prof = user_profiles.get(tid) or _resolve_user_profile(tid)  # 7.12: also right after a restart
     if not isinstance(prof, dict):
         raise HTTPException(status_code=404, detail="profile not found")
     if payload.repeat not in ("none", "daily", "weekly"):
         raise HTTPException(status_code=400, detail="invalid repeat")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", payload.date.strip()):
         raise HTTPException(status_code=400, detail="invalid date")
-    if _parse_hhmm(payload.time.strip()) is None:
+    if payload.time.strip() and _parse_hhmm(payload.time.strip()) is None:
         raise HTTPException(status_code=400, detail="invalid time")
     try:
         body = payload.model_dump()
@@ -13136,7 +13139,7 @@ async def patch_task_endpoint(
         raise HTTPException(status_code=400, detail="invalid repeat")
     if "date" in patch and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(patch["date"]).strip()):
         raise HTTPException(status_code=400, detail="invalid date")
-    if "time" in patch and _parse_hhmm(str(patch["time"])) is None:
+    if "time" in patch and str(patch["time"] or "").strip() and _parse_hhmm(str(patch["time"])) is None:
         raise HTTPException(status_code=400, detail="invalid time")
     if "days_of_week" in patch and not isinstance(patch["days_of_week"], list):
         raise HTTPException(status_code=400, detail="invalid days_of_week")

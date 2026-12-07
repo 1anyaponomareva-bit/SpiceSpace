@@ -1779,7 +1779,158 @@
     }
   }
 
+  // 7.12.2026 (Anya, ТЗ этап 2б): one-time things with reminders, under the steps.
+  // Not in the week percent, the streak or the 84 days. Repeating reminders stay in the old list.
+  let todoBusy = false;
+
+  function isOneTime(task) {
+    return (task.repeat || 'none') === 'none';
+  }
+
+  function isoPlus(iso, n) {
+    const d = parseISODate(iso);
+    d.setDate(d.getDate() + n);
+    return localISODate(d);
+  }
+
+  function todoDayLabel(iso, todayIso) {
+    const en = (window.userLang || 'en') === 'en';
+    if (iso === todayIso) return en ? 'today' : 'сегодня';
+    if (iso === isoPlus(todayIso, 1)) return en ? 'tomorrow' : 'завтра';
+    const d = parseISODate(iso);
+    try {
+      return d.toLocaleDateString(en ? 'en-US' : 'ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
+    } catch (_) {
+      return iso;
+    }
+  }
+
+  function renderTodo(list) {
+    const host = document.getElementById('todo-card');
+    if (!host) return;
+    if (!BACKEND_URL || !canLoadProfile()) {  // demo: nowhere to save
+      host.hidden = true;
+      return;
+    }
+    const en = (window.userLang || 'en') === 'en';
+    const todayIso = localISODate();
+    const weekEnd = isoPlus(todayIso, 7);
+    const all = (Array.isArray(list) ? list : []).filter(isOneTime);
+    const live = (x) => !x.status || x.status === 'active' || x.status === 'completed';
+    const byTime = (a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+      || String(a.time || '99').localeCompare(String(b.time || '99'));
+    const today = all.filter((x) => live(x) && x.date === todayIso).sort(byTime);
+    const next = all.filter((x) => live(x) && !x.done && x.date > todayIso && x.date <= weekEnd).sort(byTime);
+    const row = (x, up) => {
+      const done = Boolean(x.done) || x.status === 'completed';
+      const time = String(x.time || '').slice(0, 5);  // 24h, like the steps and the mockup
+      const right = up ? [todoDayLabel(x.date, todayIso), time].filter(Boolean).join(' · ') : time;
+      return (
+        `<div class="todo-row${done ? ' todo-row--done' : ''}${up ? ' todo-row--up' : ''}">` +
+        (up
+          ? '<span class="todo-tick todo-tick--up" aria-hidden="true"></span>'
+          : `<button type="button" class="todo-tick" data-todo="${escapeHtml(x.id)}" data-todo-done="${done ? '1' : ''}" aria-label="${escapeHtml((en ? 'Mark: ' : 'Отметить дело: ') + (x.title || ''))}">${done ? '✓' : ''}</button>`) +
+        `<span class="todo-t">${escapeHtml(x.title || '')}</span>` +
+        `<span class="todo-tm${x.time && !done ? ' todo-tm--bell' : ''}">${escapeHtml(right)}</span>` +
+        `</div>`
+      );
+    };
+    const dayOpts = [0, 1, 2, 3, 4, 5, 6].map((n) => {
+      const iso = isoPlus(todayIso, n);
+      return `<option value="${iso}">${escapeHtml(todoDayLabel(iso, todayIso))}</option>`;
+    }).join('');
+    host.innerHTML =
+      `<p class="card-label">${en ? 'things for today' : 'дела на сегодня'}</p>` +
+      `<p class="steps-hint">${en
+        ? 'one-time things, so you don\'t keep them in your head. Space reminds you at the time; they don\'t count in the week'
+        : 'разовые дела, чтобы не держать в голове. Спейс напомнит ко времени, в процент недели они не идут'}</p>` +
+      `<div class="todo-list">${today.length ? today.map((x) => row(x, false)).join('') : `<p class="todo-empty">${en ? 'nothing for today' : 'на сегодня дел нет'}</p>`}</div>` +
+      (next.length ? `<p class="todo-next">${en ? 'coming up' : 'дальше'}</p><div class="todo-list">${next.map((x) => row(x, true)).join('')}</div>` : '') +
+      `<form class="todo-add" id="todo-form" autocomplete="off">` +
+      `<input class="todo-input" id="todo-text" type="text" maxlength="200" placeholder="${en ? '+ new thing' : '+ новое дело'}" aria-label="${en ? 'New thing' : 'Новое дело'}" />` +
+      `<div class="todo-when">` +
+      `<select class="todo-input" id="todo-day" aria-label="${en ? 'When' : 'Когда'}">${dayOpts}</select>` +
+      `<input class="todo-input" id="todo-time" type="time" aria-label="${en ? 'Reminder time' : 'Время напоминания'}" />` +
+      `<button type="submit" class="todo-ok">ок</button>` +
+      `</div></form>` +
+      `<p class="todo-msg" id="todo-msg" hidden></p>`;
+    host.hidden = false;
+  }
+
+  async function toggleTodo(id, wasDone) {
+    if (todoBusy) return;
+    todoBusy = true;
+    haptic('light');
+    try {
+      const resp = wasDone
+        ? await apiFetch(`/api/tasks/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ done: false, status: 'active' }),
+        })
+        : await apiFetch(`/api/tasks/${encodeURIComponent(id)}/done`, { method: 'POST' });
+      if (!resp.ok) throw new Error(`todo ${resp.status}`);
+      if (!wasDone) hapticSuccess();
+      tasks = await fetchTasks();
+      renderTasks(profile, tasks);
+    } catch (e) {
+      console.error('todo mark failed:', e);
+      alert(t('pl_mark_failed'));
+    } finally {
+      todoBusy = false;
+    }
+  }
+
+  async function addTodo() {
+    const en = (window.userLang || 'en') === 'en';
+    const text = String(document.getElementById('todo-text')?.value || '').trim();
+    if (!text || todoBusy) return;
+    const day = document.getElementById('todo-day')?.value || localISODate();
+    const time = document.getElementById('todo-time')?.value || '';
+    todoBusy = true;
+    try {
+      const resp = await apiFetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: text[0].toUpperCase() + text.slice(1), date: day, time, repeat: 'none' }),
+      });
+      if (!resp.ok) throw new Error(`todo add ${resp.status}`);
+      hapticSuccess();
+      tasks = await fetchTasks();
+      renderTasks(profile, tasks);
+      const msg = document.getElementById('todo-msg');
+      if (msg) {
+        msg.textContent = time
+          ? (en ? `Saved. I'll remind you at ${time}` : `Записала. Напомню в ${time}`)
+          : (en ? 'Saved. Add a time and I\'ll remind you' : 'Записала. Поставь время, и я напомню');
+        msg.hidden = false;
+      }
+    } catch (e) {
+      console.error('todo add failed:', e);
+      alert(t('save_failed') || 'Could not save. Try again.');
+    } finally {
+      todoBusy = false;
+    }
+  }
+
+  function bindTodo() {
+    const host = document.getElementById('todo-card');
+    if (!host) return;
+    host.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-todo]');
+      if (b) toggleTodo(b.getAttribute('data-todo'), b.getAttribute('data-todo-done') === '1');
+    });
+    host.addEventListener('submit', (e) => {
+      if (e.target.closest('#todo-form')) {
+        e.preventDefault();
+        addTodo();
+      }
+    });
+  }
+
   function renderTasks(prof, list) {
+    renderTodo(list);
+    if (document.getElementById('todo-card')) list = (list || []).filter((x) => !isOneTime(x));
     const safeT = typeof t === 'function' ? t : (key) => key;
     const host = document.getElementById('task-list');
     const todayItems = todayTasksList(prof, list);
@@ -2282,6 +2433,7 @@
       });
     });
     bindPlanner();
+    bindTodo();
 
     document.getElementById('task-list')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('.task-check');
