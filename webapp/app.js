@@ -1237,7 +1237,163 @@
     return weeks.find((w) => Number(w.n) === cur) || weeks[weeks.length - 1] || null;
   }
 
+  // 7.12.2026 (Anya): the goal's steps - today's checklist, «мой путь», the week tracker.
+  // A tap on a step: done, again - minimum, again - pause, again - nothing.
+  const STEP_NEXT = { '': 'done', done: 'min', min: 'pause', pause: '' };
+  let stepBusy = false;
+
+  function stepToday() {
+    const wk = homeWeek();
+    const day = wk && !wk.locked ? (wk.days || []).find((d) => d.today) : null;
+    return day ? day.date : localISODate();
+  }
+
+  function stepDayLabel(iso) {
+    const d = new Date(`${iso}T12:00:00`);
+    try {
+      return d.toLocaleDateString(window.userLang === 'ru' ? 'ru-RU' : 'en-US', { weekday: 'short', day: 'numeric', month: 'short' });
+    } catch (_) {
+      return iso;
+    }
+  }
+
+  function renderPath() {
+    const host = document.getElementById('path-card');
+    if (!host) return;
+    const p = plannerData && plannerData.path;
+    if (!p) {
+      host.hidden = true;
+      return;
+    }
+    const en = (window.userLang || 'en') === 'en';
+    const list = Array.isArray(plannerData.today_steps) ? plannerData.today_steps : [];
+    const got = list.filter((s) => s.mark === 'done' || s.mark === 'min').length;
+    const days = (n) => (en ? `${n} ${n === 1 ? 'day' : 'days'}` : `${n} ${pluralizeDays(n)}`);
+    const L = 2 * Math.PI * 41;
+    const off = L * (1 - Math.max(0, Math.min(1, Number(p.day) / Number(p.of || 84))));
+    const stat = (k, v) => `<div class="path-st"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`;
+    host.innerHTML =
+      `<p class="card-label">${en ? 'my path' : 'мой путь'}</p>` +
+      `<div class="path">` +
+      `<div class="path-ring"><svg viewBox="0 0 96 96" aria-hidden="true">` +
+      `<circle cx="48" cy="48" r="41" fill="none" stroke="#D3CDC6" stroke-width="6"/>` +
+      `<circle cx="48" cy="48" r="41" fill="none" stroke="#8C4450" stroke-width="6" stroke-linecap="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>` +
+      `</svg><b>${escapeHtml(String(p.day))}<small>${en ? 'of 84' : 'из 84'}</small></b></div>` +
+      `<div class="path-stats">` +
+      stat(en ? 'in a row' : 'подряд', days(Number(p.streak || 0))) +
+      (list.length ? stat(en ? 'today' : 'сегодня', `${got} ${en ? 'of' : 'из'} ${list.length}`) : '') +
+      stat(en ? 'left' : 'осталось', days(Number(p.left || 0))) +
+      `</div></div>`;
+    host.hidden = false;
+  }
+
+  function renderStepsToday() {
+    const host = document.getElementById('steps-card');
+    if (!host) return;
+    const list = plannerData && Array.isArray(plannerData.today_steps) ? plannerData.today_steps : [];
+    if (!list.length) {
+      host.hidden = true;
+      return;
+    }
+    const en = (window.userLang || 'en') === 'en';
+    const iso = stepToday();
+    const markWord = { min: en ? 'minimum' : 'минимум', pause: en ? 'pause' : 'пауза' };
+    const rows = list.map((s) => {
+      const m = s.mark || '';
+      const next = STEP_NEXT[m] ?? 'done';
+      const sub = [s.when, markWord[m]].filter(Boolean).join(' · ');
+      return (
+        `<div class="step-row step-row--${m || 'none'}">` +
+        `<button type="button" class="step-tick step-tick--${m || 'none'}" data-step="${escapeHtml(s.id)}" data-step-date="${escapeHtml(iso)}" data-step-mark="${next}" aria-label="${escapeHtml((en ? 'Mark: ' : 'Отметить: ') + s.title)}">${m === 'done' ? '✓' : ''}</button>` +
+        `<span class="step-t"><span class="step-t__name">${escapeHtml(s.title)}</span><small>${escapeHtml(sub)}</small></span>` +
+        `<span class="step-time">${escapeHtml(s.time || '')}</span>` +
+        `</div>`
+      );
+    }).join('');
+    host.innerHTML =
+      `<div class="today-card__head"><p class="card-label">${en ? 'my checklist for today' : 'мой чек-лист на сегодня'}</p>` +
+      `<span class="badge badge--muted">${escapeHtml(stepDayLabel(iso))}</span></div>` +
+      `<p class="steps-hint">${en ? 'steps that repeat by your plan · tap again for minimum or pause' : 'шаги, которые повторяются по твоему плану · нажми ещё раз - минимум или пауза'}</p>` +
+      `<div class="step-list">${rows}</div>`;
+    host.hidden = false;
+  }
+
+  function renderStepTracker(wk) {
+    const en = (window.userLang || 'en') === 'en';
+    const steps = Array.isArray(wk.steps) ? wk.steps : [];
+    if (!steps.length) return '';
+    const plan = steps.map((s) =>
+      `<li>${escapeHtml(String(s.title || '').toLowerCase())}: ${escapeHtml(s.when || '')}${s.time ? `, ${escapeHtml(s.time)}` : ''}</li>`
+    ).join('');
+    const hard = String(wk.step_min || '').trim();
+    let html =
+      `<div class="pl-plan"><p class="pl-label">${en ? 'my plan for the week' : 'мой план на неделю'}</p>` +
+      `<ul class="pl-plan__list">${plan}</ul>` +
+      (hard ? `<p class="pl-label pl-plan__hard">${en ? 'on a hard day' : 'в тяжёлый день'}</p><p class="pl-value">${escapeHtml(hard)}</p>` : '') +
+      `</div>`;
+    const dows = (wk.days || []).map((d) => String(d.dow || '').toLowerCase());
+    const cells0 = steps[0].cells || [];
+    let grid = '<span></span>' + cells0.map((c, i) =>
+      `<span class="trk-hd${c.today ? ' trk-hd--today' : ''}">${escapeHtml(dows[i] || '')}</span>`
+    ).join('');
+    steps.forEach((s) => {
+      grid += `<span class="trk-nm">${escapeHtml(s.title)}<small>${escapeHtml(s.when || '')}</small></span>`;
+      (s.cells || []).forEach((c) => {
+        if (!c.planned) {
+          grid += '<span class="trk-cell trk-cell--off" aria-hidden="true">·</span>';
+          return;
+        }
+        const m = c.mark || '';
+        let cls = m === 'done' ? 'ok' : m === 'min' ? 'min' : m === 'pause' ? 'miss' : '';
+        if (!m && !c.future && !c.today) cls = 'miss';
+        const td = c.today ? ' trk-cell--td' : '';
+        const mod = cls ? ` trk-cell--${cls}` : '';
+        if (c.can_mark) {
+          grid += `<button type="button" class="trk-cell${mod}${td}" data-step="${escapeHtml(s.id)}" data-step-date="${escapeHtml(c.date)}" data-step-mark="${STEP_NEXT[m] ?? 'done'}" aria-label="${escapeHtml((en ? 'Mark: ' : 'Отметить: ') + s.title)}">${m === 'done' ? '✓' : ''}</button>`;
+        } else {
+          grid += `<span class="trk-cell${mod}${td}">${m === 'done' ? '✓' : ''}</span>`;
+        }
+      });
+    });
+    const legend = en
+      ? [['ok', 'done'], ['min', 'minimum'], ['miss', 'missed'], ['', 'ahead']]
+      : [['ok', 'сделала'], ['min', 'минимум'], ['miss', 'пропуск'], ['', 'впереди']];
+    html +=
+      `<div class="trk-card"><div class="trk-head"><p class="pl-label">${en ? 'my steps this week' : 'мои шаги на неделе'}</p>` +
+      (typeof wk.pct === 'number' ? `<span class="pl-pill">${en ? 'done' : 'сделано'} ${wk.pct}%</span>` : '') +
+      `</div><div class="trk">${grid}</div>` +
+      `<div class="trk-legend">${legend.map(([c, l]) => `<span><i class="trk-cell${c ? ` trk-cell--${c}` : ''}"></i>${escapeHtml(l)}</span>`).join('')}</div></div>`;
+    return html;
+  }
+
+  async function markStep(day, step, mark) {
+    if (stepBusy) return;
+    stepBusy = true;
+    haptic('light');
+    try {
+      const resp = await apiFetch('/api/planner/step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: day, step, mark }),
+      });
+      if (!resp.ok) throw new Error(`step ${resp.status}`);
+      const keep = plannerWeek;
+      plannerData = await resp.json();
+      plannerWeek = keep;
+      renderPlanner();
+      if (mark === 'done') hapticSuccess();
+      fetchCalendar().then((data) => { if (data) renderCalendar(data); });
+    } catch (e) {
+      console.error('step mark failed:', e);
+      alert(t('pl_mark_failed'));
+    } finally {
+      stepBusy = false;
+    }
+  }
+
   function renderHomePlanner() {
+    renderPath();
+    renderStepsToday();
     const en = (window.userLang || 'en') === 'en';
     const why = document.getElementById('month-why');
     const whyText = String(plannerData?.why || '').trim();
@@ -1312,12 +1468,18 @@
     html += plField('pl_identity', plannerData.identity);
     html += plField('pl_program', plannerData.program);
     html += plField('pl_week_goal', wk.goal);
-    const stepHead = String(wk.step || '').split(',')[0].trim();
-    // the first evening writes the week goal from the step: no second copy of it
-    if (!(stepHead && String(wk.goal || '').startsWith(stepHead))) html += plField('pl_step', wk.step);
-    html += plField('pl_step_min', wk.step_min);
-    html += plField('pl_when', [wk.when, wk.weekdays].filter(Boolean).join(', '));
-    html += plField('pl_derail', wk.derail);
+    const tracker = renderStepTracker(wk);
+    if (tracker) {  // 7.12.2026: the steps one per line with their days, and the week tracker
+      html += plField('pl_derail', wk.derail);
+      html += tracker;
+    } else {
+      const stepHead = String(wk.step || '').split(',')[0].trim();
+      // the first evening writes the week goal from the step: no second copy of it
+      if (!(stepHead && String(wk.goal || '').startsWith(stepHead))) html += plField('pl_step', wk.step);
+      html += plField('pl_step_min', wk.step_min);
+      html += plField('pl_when', [wk.when, wk.weekdays].filter(Boolean).join(', '));
+      html += plField('pl_derail', wk.derail);
+    }
     const marks = [['done', 'pl_done'], ['min', 'pl_min'], ['pause', 'pl_pause']];
     const rows = (wk.days || []).map((d) => {
       const chips = d.can_mark
@@ -1375,11 +1537,20 @@
   }
 
   function bindPlanner() {
+    document.getElementById('steps-card')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-step]');
+      if (b) markStep(b.getAttribute('data-step-date'), b.getAttribute('data-step'), b.getAttribute('data-step-mark'));
+    });
     document.getElementById('home-step')?.addEventListener('click', (e) => {
       const chip = e.target.closest('[data-pl-mark]');
       if (chip) markPlannerDay(chip.getAttribute('data-pl-date'), chip.getAttribute('data-pl-mark'));
     });
     document.getElementById('planner')?.addEventListener('click', (e) => {
+      const stepBtn = e.target.closest('[data-step]');
+      if (stepBtn) {
+        markStep(stepBtn.getAttribute('data-step-date'), stepBtn.getAttribute('data-step'), stepBtn.getAttribute('data-step-mark'));
+        return;
+      }
       const chip = e.target.closest('[data-pl-mark]');
       if (chip) {
         markPlannerDay(chip.getAttribute('data-pl-date'), chip.getAttribute('data-pl-mark'));

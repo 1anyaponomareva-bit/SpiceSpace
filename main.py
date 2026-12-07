@@ -48,6 +48,7 @@ import onboarding_flow as ob
 import safety
 import first_evening as fe
 import planner
+import steps as goal_steps
 import trial
 import tz_guess
 import ed_guard
@@ -12872,7 +12873,7 @@ def _planner_payload(tid: str, profile: dict) -> dict:
     except Exception as e:
         log.warning("planner weekly summaries uid=%s: %s", tid, e)
         summaries = []
-    return planner.build(
+    payload = planner.build(
         profile,
         start=start,
         today=today,
@@ -12881,6 +12882,100 @@ def _planner_payload(tid: str, profile: dict) -> dict:
         paid=_planner_paid(profile, today),
         lang=ui_lang(profile),
     )
+    return _planner_with_steps(payload, profile, start=start, today=today, days=days)
+
+
+def _planner_with_steps(payload: dict, profile: dict, *, start: date, today: date, days: dict) -> dict:
+    """Anya, 7.12.2026: the goal's steps - the checklist of today, the week tracker, «мой путь»."""
+    n = max(1, (today - start).days + 1)
+    day_marks = {d: (v or {}).get("mark") for d, v in days.items()}
+    payload["path"] = {
+        "day": min(84, n),
+        "of": 84,
+        "streak": goal_steps.streak(day_marks, today, start),
+        "left": max(0, 84 - n),
+    }
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    lang = ui_lang(profile)
+    st = goal_steps.load(flags, lang)
+    payload["today_steps"] = []
+    if not st:
+        return payload
+    marks = goal_steps.marks_of(flags)
+
+    def can(d: date) -> bool:
+        return planner.mark_allowed(start, today, d)
+
+    for wk in payload.get("weeks") or []:
+        if wk.get("locked"):
+            continue
+        try:
+            ws = date.fromisoformat(str(wk.get("start")))
+        except ValueError:
+            continue
+        tr = goal_steps.week(st, marks, ws, today, can, lang)
+        wk["steps"] = tr["steps"]
+        if "pct" in tr:
+            wk["pct"] = tr["pct"]
+        if wk.get("current"):
+            payload["today_steps"] = goal_steps.today_list(st, marks, today, lang)
+    return payload
+
+
+@app.post("/api/planner/step")
+def planner_step_endpoint(
+    request: Request,
+    telegram_id: str | None = Query(default=None, min_length=1, max_length=32),
+    body: dict | None = Body(default=None),
+) -> dict:
+    """A mark on one step of the goal (Anya, 7.12.2026): done / min / pause, or "" to take it away.
+    Today and yesterday; the day's mark follows the steps (steps.py)."""
+    tid = _auth_telegram_id(request, telegram_id)
+    profile = _resolve_user_profile(tid)
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=404, detail="profile not found")
+    body = body if isinstance(body, dict) else {}
+    mark = str(body.get("mark") or "")
+    tc = goal_steps.MARKS.get(mark) if mark else None
+    sid = str(body.get("step") or "")[:24]
+    try:
+        day = date.fromisoformat(str(body.get("date") or "")[:10])
+    except ValueError:
+        day = None
+    start = _profile_cycle_start(profile, tid)
+    today = _profile_local_date(profile)
+    if (mark and tc is None) or day is None or not planner.mark_allowed(start, today, day):
+        raise HTTPException(status_code=400, detail="invalid mark")
+    if planner.week_of(start, day) > 1 and not _planner_paid(profile, today):
+        raise HTTPException(status_code=403, detail="week locked")
+    flags = profile.get("cycle_flags") if isinstance(profile.get("cycle_flags"), dict) else {}
+    st = goal_steps.load(flags, ui_lang(profile))
+    if sid not in {s["id"] for s in goal_steps.planned(st, day)}:
+        raise HTTPException(status_code=400, detail="no such step")
+    marks = goal_steps.set_mark(goal_steps.marks_of(flags), day, sid, tc, today)
+    summ = db_store.get_daily_summary(int(tid), day) or {}
+    current = db_store.normalize_task_completed(summ.get("task_completed"))
+    final, marks = goal_steps.resolve_day(marks, st, day, current)
+    updated = db_store.mark_cycle_flag(int(tid), goal_steps.MARKS_KEY, json.dumps(marks, ensure_ascii=False))
+    if isinstance(updated, dict):
+        profile = updated
+    if final != current:
+        db_store.patch_daily_summary(int(tid), day, task_completed=final, completed=final == "true")
+    if day == today and final in ("true", "partial"):  # Anya 7.12 «А»: a minimum counts in the streak
+        _bump_streak_on_mark(profile, today)
+    profile["weekly_score"] = _compute_weekly_score(profile, tid)
+    profile["week_scores"] = _week_scores_array(profile, tid)
+    db_store.update_profile(
+        int(tid),
+        {
+            "streak": int(profile.get("streak") or 0),
+            "last_streak_date": str(profile.get("last_streak_date") or ""),
+            "weekly_score": int(profile.get("weekly_score") or 0),
+            "week_scores": profile.get("week_scores") or [0] * 12,
+        },
+    )
+    user_profiles[tid] = profile
+    return _planner_payload(tid, profile)
 
 
 @app.get("/api/planner")
