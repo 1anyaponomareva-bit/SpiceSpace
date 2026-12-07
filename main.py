@@ -12966,8 +12966,8 @@ def planner_step_endpoint(
         db_store.patch_daily_summary(int(tid), day, task_completed=final, completed=final == "true")
     if day == today and final in ("true", "partial"):  # Anya 7.12 «А»: a minimum counts in the streak
         _bump_streak_on_mark(profile, today)
-    profile["weekly_score"] = _compute_weekly_score(profile, tid)
-    profile["week_scores"] = _week_scores_array(profile, tid)
+    if final != current:  # the day's mark did not change: the week score stays (7.12: «очень тупит»)
+        profile["week_scores"] = _week_scores_array(profile, tid)  # sets weekly_score too
     db_store.update_profile(
         int(tid),
         {

@@ -1240,7 +1240,6 @@
   // 7.12.2026 (Anya): the goal's steps - today's checklist, «мой путь», the week tracker.
   // A tap on a step: done, again - minimum, again - pause, again - nothing.
   const STEP_NEXT = { '': 'done', done: 'min', min: 'pause', pause: '' };
-  let stepBusy = false;
 
   function stepToday() {
     const wk = homeWeek();
@@ -1366,29 +1365,71 @@
     return html;
   }
 
-  async function markStep(day, step, mark) {
-    if (stepBusy) return;
-    stepBusy = true;
-    haptic('light');
-    try {
-      const resp = await apiFetch('/api/planner/step', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: day, step, mark }),
-      });
-      if (!resp.ok) throw new Error(`step ${resp.status}`);
-      const keep = plannerWeek;
-      plannerData = await resp.json();
-      plannerWeek = keep;
-      renderPlanner();
-      if (mark === 'done') hapticSuccess();
-      fetchCalendar().then((data) => { if (data) renderCalendar(data); });
-    } catch (e) {
-      console.error('step mark failed:', e);
-      alert(t('pl_mark_failed'));
-    } finally {
-      stepBusy = false;
+  // 7.12.2026 (Anya: «очень тупит»): the circle fills at once, the save goes behind it, one by one.
+  let stepQueue = Promise.resolve();
+  let stepPending = 0;
+  let stepFailed = false;
+
+  function applyStepLocal(day, step, mark) {
+    if (!plannerData) return;
+    if (day === stepToday()) {
+      (plannerData.today_steps || []).forEach((s) => { if (s.id === step) s.mark = mark; });
     }
+    (plannerData.weeks || []).forEach((wk) => {
+      if (!Array.isArray(wk.steps)) return;
+      let got = 0;
+      let total = 0;
+      let touched = false;
+      wk.steps.forEach((s) => (s.cells || []).forEach((c) => {
+        if (s.id === step && c.date === day) {
+          c.mark = mark;
+          touched = true;
+        }
+        if (c.planned) {
+          total += 1;
+          got += c.mark === 'done' ? 1 : c.mark === 'min' ? 0.5 : 0;
+        }
+      }));
+      if (touched && total) wk.pct = Math.round((100 * got) / total);
+    });
+  }
+
+  function markStep(day, step, mark) {
+    if (mark === 'done') hapticSuccess();
+    else haptic('light');
+    applyStepLocal(day, step, mark);
+    renderPlanner();
+    stepPending += 1;
+    stepQueue = stepQueue.then(async () => {
+      try {
+        const resp = await apiFetch('/api/planner/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date: day, step, mark }),
+        });
+        if (!resp.ok) throw new Error(`step ${resp.status}`);
+        const data = await resp.json();
+        if (stepPending === 1) {  // the last tap: the server's numbers (streak, percent) are the truth
+          const keep = plannerWeek;
+          plannerData = data;
+          plannerWeek = keep;
+          renderPlanner();
+        }
+      } catch (e) {
+        console.error('step mark failed:', e);
+        stepFailed = true;
+      } finally {
+        stepPending -= 1;
+        if (stepPending === 0) {
+          if (stepFailed) {
+            stepFailed = false;
+            alert(t('pl_mark_failed'));
+            loadPlanner();
+          }
+          fetchCalendar().then((cal) => { if (cal) renderCalendar(cal); });
+        }
+      }
+    });
   }
 
   function renderHomePlanner() {
